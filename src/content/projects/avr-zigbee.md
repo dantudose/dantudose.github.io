@@ -3,8 +3,8 @@ title: avr-zigbee
 description: An open-source Zigbee 3.0 end-device stack for the 8-bit AVR chips with a built-in 802.15.4 radio, written from scratch in plain C.
 status: active
 started: 2026-12-04
-cover: ../../assets/avr-zigbee/sparrow.jpg
-coverAlt: A Sparrow 4.1 sensor node, a small green circuit board with an ATmega128RFA1, plugged into its USB programming dock.
+cover: ../../assets/avr-zigbee/sparrow-panel.jpg
+coverAlt: A panel of Sparrow 4.1 boards before they are separated, seen at an angle, with an ATmega128RFA1 chip in the centre.
 links:
   - label: Source on GitHub
     href: https://github.com/dantudose/avr-zigbee

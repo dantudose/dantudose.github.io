@@ -28,7 +28,7 @@ What I had at the end was a folder of feasibility notes, a roadmap and a half-fi
 
 ## Listen first
 
-This time the AI was Claude (model Opus 5.5), running in Claude Code inside VS Code. My first prompt said that I had a few Sparrow nodes, no Zigbee stack, and a cheap commercial temperature sensor that already worked with my hub. It went out at 22:42 on 4 December.
+This time the AI was Claude (model Opus 5.5), running in Claude Code inside VS Code. My first prompt said that I had a few Sparrow nodes, no Zigbee stack, and a cheap commercial temperature sensor that already worked with my hub. It went out at 22:42 on 4 December, a Friday night. Some twenty years ago, a cool Friday night meant going out. This one meant watching a packet sniffer, and I thought it was one of the coolest things I had done all year.
 
 ![Pinout diagram of the Sparrow v4.2: a narrow green board with the microcontroller in the middle, a micro USB connector and a reset button at one end, and two rows of header pins labelled with their digital, analog, serial and power functions.](../../assets/avr-zigbee/sparrow-v42-pinout.png "The Sparrow v4.2, the board this stack was written on: the ATmega128RFA1, a USB serial port, and every pin brought out to two headers.")
 
@@ -42,7 +42,7 @@ A Zigbee hub sends the network key to a joining device encrypted with a well-kno
 
 That capture became the specification. The AI wrote the cryptography in C and checked it against all 646 encrypted frames in the capture. When it built its own join frames, it compared them byte for byte with the ones the commercial sensor had sent. Zigbee's documents run to thousands of pages, and a sleepy sensor needs only a small part of them. The capture showed exactly which part.
 
-My own role was modest. I plugged boards in, pressed "Add device" in the app, and reported what the app showed. I also managed to give it the wrong schematic files for my own board, twice.
+My own role was modest. I plugged boards in, pressed "Add device" in the app, and reported what the app showed. I also managed to give it the wrong schematic files for my own board, twice. It did not complain.
 
 ## Two hours to a sensor in the app
 
@@ -78,7 +78,7 @@ This is the same join as the sniffer shows it. The addresses are changed and the
 
 Each step failed in an instructive way before it worked. The first time the Sparrow got the network key, the hub dropped it about three seconds later. The capture showed why: the commercial sensor announces itself 65 ms after receiving the key, and mine had stayed silent. The next version announced itself at once, and the hub kept it.
 
-By 1:40 at night the node measured temperature with the sensor inside the chip, slept between reports, and survived resets on both sides. Shortly after, I went to bed.
+By 1:40 at night the node measured temperature with the sensor inside the chip, slept between reports, and survived resets on both sides. Around two in the morning I went to bed, more pleased with a temperature reading in an app than is reasonable.
 
 ## The day after
 
@@ -86,7 +86,7 @@ The first evening produced a demo. The second day produced something I would lea
 
 Real hubs do things that no specification describes, and each of these cost a pairing or three.
 
-**The stale leave.** I removed the node in the app while it happened to be offline. The hub queued the "leave" command, kept it, and delivered it to the node's next join, seconds after a successful pairing. The node obeyed and left. It looked exactly like a bug in the new firmware.
+**The stale leave.** I removed the node in the app while it happened to be offline. The hub queued the "leave" command, kept it, and delivered it to the node's next join, seconds after a successful pairing. The node obeyed and left. It looked exactly like a bug in the new firmware. For once, it was not.
 
 **The AI's own bug.** After leaving a network, the stack kept old replies in its retry table. When it joined again it resent them, including an old "I have left" confirmation. The hub took that at face value and kicked the node out. The AI found this in the capture, called it its own bug, fixed it, and added a test that fails without the fix.
 
@@ -109,7 +109,7 @@ This is the node's own console when it starts up and its hub does not answer: th
 69.491 zcl: report 0x0001/0x0021 = 200
 ```
 
-**Driver matching.** I asked for a by-the-book Zigbee temperature sensor with its own name, not a copy of the commercial one. SmartThings paired it as a "Zigbee Thing" and showed no readings. Its only generic driver for a temperature sensor also requires a humidity cluster. The library now has a build option that adds an empty one, and SmartThings shows temperature, battery and a blank humidity field.
+**Driver matching.** I asked for a by-the-book Zigbee temperature sensor with its own name, not a copy of the commercial one. SmartThings paired it as a "Zigbee Thing" and showed no readings. The name is accurate, at least. Its only generic driver for a temperature sensor also requires a humidity cluster. The library now has a build option that adds an empty one, and SmartThings shows temperature, battery and a blank humidity field.
 
 **A weak radio link.** My hub sits far from my desk. Its frames arrived at −90 dBm, the bottom of the chip's scale, and about a quarter of them were corrupted. The hub offers the network key for only three quarters of a second. On one attempt it took eight tries and 80 seconds before a clean copy got through. The stack now retries a failed join in 2.5 seconds, and polls quickly for five minutes after joining so that the hub's slow questions are not lost.
 
@@ -162,8 +162,6 @@ int main(void)
 
 The library builds for all seven chips in the family: the ATmega128RFA1 and the 64, 128, 256, 644, 1284 and 2564 RFR2 parts. Every example is compiled for every chip on each commit.
 
-Before publishing, I asked whether making the repository public could expose me to anything. The answer was mostly no, with one exception: the build option that copied the commercial sensor, with its brand name and manufacturer code. That was fine as an experiment at home and not something to ship. We removed it, along with every identifier of my own network.
-
 ## What it was good at
 
 It built its instruments first. The sniffer and the decoder took the first hour, and everything after that was measured, not guessed.
@@ -176,13 +174,13 @@ It was careful with my data. Before the first push it searched every commit for 
 
 ## Where it fell short
 
-It spent the whole first evening believing my hub was a Tuya gateway, because I had asked about one in an earlier session. I only corrected it the next day. The protocol does not care, but several of its explanations were about how the wrong vendor behaves.
+It spent the whole first evening believing my hub was a Tuya gateway, because I had asked about one in an earlier session. I only corrected it the next day. The protocol does not care, but several of its explanations were about how the wrong vendor behaves. They were good explanations.
 
 It wrote real bugs. The retry table and the silent rejoin stall were both its own, and both only showed up against real hubs.
 
-It needed me in the loop for every pairing. I pressed "Add device" more than twenty times in a day.
+It needed me in the loop for every pairing. I pressed "Add device" more than twenty times in a day. I have a PhD, and for one day my job was to press a button when told.
 
-Its clean-up before publication missed one thing: my node's address, written as a C byte array in a test file. It found the leftover itself a few hours later, but only after it had been pushed to the still-private repository.
+When it cleaned my network's identifiers out of the repository before publication, it missed one: my node's address, written as a C byte array in a test file. It found the leftover itself a few hours later, but only after it had been pushed to the still-private repository.
 
 And it has not been tuned for battery life yet. On my board the sleep current is higher than it should be, and I have not found out why.
 
@@ -198,10 +196,4 @@ Is the code ready for production? Probably not. It was written in a day and it h
 
 But it is a step in the right direction. These chips are old, and they are still perfectly useful: an 8-bit microcontroller with a radio and hardware AES is all that a sensor needs. What they were missing was software. With an open stack, a board designed fifteen years ago can sit on the same network as the devices on sale today, and can still be the basis of a competitive IoT product.
 
-As far as I know, this is the only open Zigbee 3.0 stack for these chips. It is small enough to read, and it is on GitHub at [dantudose/avr-zigbee](https://github.com/dantudose/avr-zigbee). If you have a megaRF board in a drawer, try it, and tell me what breaks.
-
-## The numbers
-
-From the first prompt to the last commit, the work took 22 hours and 44 minutes on the clock, from 22:42 on 4 December to 21:26 on 5 December 2026, with one night in between. The AI was working for about six and a half of those hours.
-
-I typed 97 prompts. The model answered with about 1,060 requests and 1.2 million generated tokens, and its conversation was summarized seven times to fit in its context. The repository holds about 8,500 lines: 4,900 of library code, 700 of examples, 1,500 of Python tools and 1,400 of tests.
+As far as I know, this is the only open Zigbee 3.0 stack for these chips. It is small enough to read, and it is on GitHub at [dantudose/avr-zigbee](https://github.com/dantudose/avr-zigbee). If you have a megaRF board in a drawer, try it, and tell me what breaks. I will probably read your bug report on a Friday night.
