@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 714" width="860" height="714" role="img">
+<title>Sequence diagram of a Zigbee 3.0 join between the Sparrow and the hub</title>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#18181b"/></marker><marker id="r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#c2410c"/></marker></defs>
+<rect width="860" height="714" fill="#ffffff"/>
+<rect x="155" y="22" width="190" height="46" rx="6" fill="#fcfbf8" stroke="#18181b" stroke-width="1.2"/>
+<text x="250.0" y="50.5" font-family="Georgia, 'Times New Roman', serif" font-size="16" fill="#18181b" text-anchor="middle">Sparrow</text>
+<rect x="585" y="22" width="190" height="46" rx="6" fill="#fcfbf8" stroke="#18181b" stroke-width="1.2"/>
+<text x="680.0" y="50.5" font-family="Georgia, 'Times New Roman', serif" font-size="16" fill="#18181b" text-anchor="middle">Hub</text>
+<line x1="250" y1="68" x2="250" y2="694" stroke="#45454b" stroke-width="1"/>
+<line x1="680" y1="68" x2="680" y2="694" stroke="#45454b" stroke-width="1"/>
+<line x1="28" y1="94" x2="832" y2="94" stroke="#dcd8ce" stroke-width="1"/>
+<rect x="28" y="87" width="104" height="16" rx="0" fill="#ffffff" stroke="none" stroke-width="1.2"/>
+<text x="30" y="99" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5" fill="#c2410c" text-anchor="start" font-weight="600">FIND</text>
+<line x1="252" y1="130" x2="677" y2="130" stroke="#18181b" stroke-width="1.3" marker-end="url(#a)"/>
+<text x="465.0" y="124" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" fill="#18181b" text-anchor="middle">Beacon request</text>
+<line x1="678" y1="160" x2="253" y2="160" stroke="#18181b" stroke-width="1.3" marker-end="url(#a)"/>
+<text x="465.0" y="154" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" fill="#18181b" text-anchor="middle">Beacon: joining is permitted</text>
+<line x1="28" y1="184" x2="832" y2="184" stroke="#dcd8ce" stroke-width="1"/>
+<rect x="28" y="177" width="104" height="16" rx="0" fill="#ffffff" stroke="none" stroke-width="1.2"/>
+<text x="30" y="189" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5" fill="#c2410c" text-anchor="start" font-weight="600">ASSOCIATE</text>
+<line x1="252" y1="220" x2="677" y2="220" stroke="#18181b" stroke-width="1.3" marker-end="url(#a)"/>
+<text x="465.0" y="214" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" fill="#18181b" text-anchor="middle">Association request: battery powered, sleeps</text>
+<line x1="678" y1="250" x2="253" y2="250" stroke="#18181b" stroke-width="1.3" marker-end="url(#a)"/>
+<text x="465.0" y="244" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" fill="#18181b" text-anchor="middle">Association response: a short address</text>
+<text x="698" y="254" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="11.5" fill="#6c6b70" text-anchor="start">0.5 s</text>
+<line x1="28" y1="274" x2="832" y2="274" stroke="#dcd8ce" stroke-width="1"/>
+<rect x="28" y="267" width="104" height="16" rx="0" fill="#ffffff" stroke="none" stroke-width="1.2"/>
+<text x="30" y="279" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5" fill="#c2410c" text-anchor="start" font-weight="600">KEYS</text>
+<line x1="678" y1="310" x2="253" y2="310" stroke="#18181b" stroke-width="1.3" marker-end="url(#a)"/>
+<text x="465.0" y="304" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" fill="#18181b" text-anchor="middle">Transport-Key: the network key</text>
+<text x="698" y="314" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="11.5" fill="#6c6b70" text-anchor="start">0.8 s</text>
+<line x1="252" y1="340" x2="677" y2="340" stroke="#18181b" stroke-width="1.3" marker-end="url(#a)"/>
+<text x="465.0" y="334" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" fill="#18181b" text-anchor="middle">Device announce, at once</text>
+<line x1="252" y1="370" x2="677" y2="370" stroke="#18181b" stroke-width="1.3" marker-end="url(#a)"/>
+<text x="465.0" y="364" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" fill="#18181b" text-anchor="middle">Request-Key</text>
+<line x1="678" y1="400" x2="253" y2="400" stroke="#18181b" stroke-width="1.3" marker-end="url(#a)"/>
+<text x="465.0" y="394" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" fill="#18181b" text-anchor="middle">Transport-Key: a link key of its own</text>
+<line x1="252" y1="430" x2="677" y2="430" stroke="#18181b" stroke-width="1.3" marker-end="url(#a)"/>
+<text x="465.0" y="424" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" fill="#18181b" text-anchor="middle">Verify-Key</text>
+<line x1="678" y1="460" x2="253" y2="460" stroke="#18181b" stroke-width="1.3" marker-end="url(#a)"/>
+<text x="465.0" y="454" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" fill="#18181b" text-anchor="middle">Confirm-Key: joined</text>
+<text x="698" y="464" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="11.5" fill="#6c6b70" text-anchor="start">2 to 5 s</text>
+<line x1="28" y1="484" x2="832" y2="484" stroke="#dcd8ce" stroke-width="1"/>
+<rect x="28" y="477" width="104" height="16" rx="0" fill="#ffffff" stroke="none" stroke-width="1.2"/>
+<text x="30" y="489" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5" fill="#c2410c" text-anchor="start" font-weight="600">INTERVIEW</text>
+<line x1="253" y1="520" x2="677" y2="520" stroke="#18181b" stroke-width="1.3" marker-start="url(#a)" marker-end="url(#a)"/>
+<text x="465.0" y="514" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" fill="#18181b" text-anchor="middle">Descriptors: endpoints and clusters</text>
+<line x1="253" y1="550" x2="677" y2="550" stroke="#18181b" stroke-width="1.3" marker-start="url(#a)" marker-end="url(#a)"/>
+<text x="465.0" y="544" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" fill="#18181b" text-anchor="middle">Attribute reads: maker, model, values</text>
+<line x1="253" y1="580" x2="677" y2="580" stroke="#18181b" stroke-width="1.3" marker-start="url(#a)" marker-end="url(#a)"/>
+<text x="465.0" y="574" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" fill="#18181b" text-anchor="middle">Bind and Configure Reporting</text>
+<text x="698" y="584" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="11.5" fill="#6c6b70" text-anchor="start">minutes</text>
+<line x1="28" y1="604" x2="832" y2="604" stroke="#dcd8ce" stroke-width="1"/>
+<rect x="28" y="597" width="104" height="16" rx="0" fill="#ffffff" stroke="none" stroke-width="1.2"/>
+<text x="30" y="609" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5" fill="#c2410c" text-anchor="start" font-weight="600">RUN</text>
+<line x1="252" y1="640" x2="677" y2="640" stroke="#18181b" stroke-width="1.3" marker-end="url(#a)"/>
+<text x="465.0" y="634" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" fill="#18181b" text-anchor="middle">Report: temperature, battery</text>
+<line x1="678" y1="670" x2="253" y2="670" stroke="#18181b" stroke-width="1.3" marker-end="url(#a)"/>
+<text x="465.0" y="664" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" fill="#18181b" text-anchor="middle">Default response</text>
+<text x="236" y="134" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="11.5" fill="#6c6b70" text-anchor="end">asks every second</text>
+<text x="236" y="652" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="11.5" fill="#6c6b70" text-anchor="end">sleeps in between</text>
+</svg>
