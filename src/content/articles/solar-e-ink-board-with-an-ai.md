@@ -3,6 +3,7 @@ title: I asked an AI to design my solar e-ink board
 description: It took the design from a paragraph of requirements to a routed two-layer PCB in 7.7 hours of work. The schematic is good. The routing is not.
 date: 2026-11-14
 tags: [ai, pcb, e-ink]
+project: solar-e-ink
 ---
 
 There is a small weather station on my desk. It has an e-paper screen and a solar panel, one of my students designed it, and for the past year it has quietly done its job without ever needing a battery recharge.

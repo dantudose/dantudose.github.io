@@ -3,6 +3,7 @@ title: The AI-designed solar e-ink board is now a clock on my desk
 description: Part two of the experiment. The board was routed again on four layers, assembled by JLCPCB, brought up in a day and put in a printed case. It works, and the AI got several things wrong along the way.
 date: 2026-12-12
 tags: [ai, pcb, e-ink, firmware, 3d-printing]
+project: solar-e-ink
 cover: ../../assets/solar-e-ink-build/assembled-front.jpg
 coverAlt: A white 3D-printed frame on a small stand, holding an e-paper screen that shows 19:29, Sâmbătă 12 Dec, 25.0 °C and 27 %.
 ---
