@@ -1,0 +1,231 @@
+---
+title: The AI-designed solar e-ink board is now a clock on my desk
+description: Part two of the experiment. The board was routed again on four layers, assembled by JLCPCB, brought up in a day and put in a printed case. It works, and the AI got several things wrong along the way.
+date: 2026-12-12
+tags: [ai, pcb, e-ink, firmware, 3d-printing]
+cover: ../../assets/solar-e-ink-build/assembled-front.jpg
+coverAlt: A white 3D-printed frame on a small stand, holding an e-paper screen that shows 19:29, Sâmbătă 12 Dec, 25.0 °C and 27 %.
+---
+
+A month ago I [asked an AI to design a solar e-ink board](/articles/solar-e-ink-board-with-an-ai/). That story ended with a schematic I liked, a two-layer routing I would not send to a factory, and nothing proven in hardware.
+
+This is the second half. The board was routed again, manufactured and assembled. It was tested block by block, got its firmware and a case, and it now stands on my desk and shows the time.
+
+The AI was Claude again, in Claude Code. It worked for another 13 hours, spread over six days, and I typed about 180 prompts.
+
+Here is the short version. It is a real, working device: it wakes once a minute, redraws only the pixels that changed, and draws 3 µA in between. The AI brought up every block of the board in a single day, and it found and fixed things I would not have looked for. It was also plainly wrong several times. It "proved" solar charging with a signal that means nothing. It designed a case that could not be assembled. It removed a part I had asked for. And it shipped a bug that its own tests could not see.
+
+Everything is on GitHub: [dantudose/Solar-E-Ink-nRF54](https://github.com/dantudose/Solar-E-Ink-nRF54).
+
+## What is on the board
+
+![Block diagram of the board: solar panel and USB-C feed a harvester and the battery; a wake timer switches the 3.3 V rail of the nRF54L15, which connects to the e-paper display and the FRAM over SPI, to the sensor, the clock and the regulator over I2C, and to a USB-UART bridge](../../assets/solar-e-ink-build/hardware-diagram.svg "The board as built, schematic revision I. Red lines are supply rails, thick lines are buses, and thin lines are signals with their processor pins. The small tags show which rail a block runs from.")
+
+Three supplies matter. The battery rail is always on, and only four things live on it: the harvester, the wake timer, the clock and the buttons. Together they draw about 3 µA. Everything else, the processor included, hangs on a 3.3 V rail that the wake timer switches on for less than two seconds a minute. The USB bridge runs from the cable alone, and while a cable is plugged in, the 3.3 V rail stays on.
+
+Three things can wake the board: the timer's own 60 seconds, a button, and the clock's alarm. Two buses do the rest. SPI goes to the display and the FRAM, and I2C to the sensor, the clock and the regulator.
+
+The AI drew the schematic, but the architecture came out of my prompts:
+
+- **The power gating** is the old board's: a wake timer that cuts the supply, and a buck-boost regulator behind it. I kept both and asked for the ESP32 to be replaced by an nRF54L15.
+- **The harvester.** The old board fed the panel to the battery through a diode. I asked for an SPV1050, which tracks the panel's best operating point and keeps charging in dim light, and for USB to charge through the same chip.
+- **The clock.** The old design had none. I asked for a real-time clock, and later for its alarm to be able to wake the board: "I might not use it ever, but it is good to have just in case." That alarm now starts every update, on the minute.
+- **The FRAM.** I wanted partial refreshes after a cold boot, so the last frame has to survive without power. I asked whether a FRAM would fit the power budget. It did, and it went on the display's SPI bus.
+- **Clean power states.** After the first review I asked that no signal may ever feed a chip that has no supply. The panel switch, the level translators on the serial port and the transistors behind the buttons all come from that.
+- **USB instead of a probe.** I asked for a USB-serial bridge whose control lines can put the chip into its bootloader.
+
+## It can drive Fusion now
+
+Last time the AI could not open Fusion 360. It wrote Python programs that generated files, and I loaded them. This time Fusion was connected to it, so it could run scripts inside the open design. I told it to treat the Fusion schematic as the master file and to make every change there.
+
+That changed the work. It read the real schematic and the real board, moved real parts, and checked its edits by reading the netlist back. Over the six days it made about 475 calls into Fusion.
+
+Before any layout, I asked for another audit of the schematic against the datasheets. It found something that two rounds of review had missed. The real-time clock limits how fast its supply may rise and fall, to a little over 2 V/ms. The switched 3.3 V rail is several times faster than that, at every wake: the AI estimated 15 to 20 V/ms. The fix was to power the clock straight from the battery, with two level shifters on its I2C lines.
+
+Then the clock chip and the BME280 turned out to be out of stock at JLCPCB. We swapped them for an RV-3032 and an SHT41, and I gave up measuring pressure. My desk is not known for its weather. That is revision I of the schematic, and it is the one that was built.
+
+## Four layers, and a radio section copied by the book
+
+The two-layer routing of the first article had a radio corner I called a disaster. So this time I asked for four layers, and for extra care with the RF path.
+
+It picked the stack-up from the radio's needs. Nordic's reference layout for the nRF54L15 has 0.1 mm between the top layer and the ground plane under it, and JLCPCB has a 1.0 mm four-layer stack-up with that spacing. It then copied the reference layout's matching network part by part, at Nordic's coordinates, with Nordic's 0201 land pattern. I asked for the feed line to curve up to the antenna as an arc, and it drew it that way, with a row of ground vias on each side.
+
+![The MCU, its matching network and the curved feed line to the chip antenna](../../assets/solar-e-ink-build/mcu-antenna-rev-i.png "The MCU and radio corner of the board that was built. The six parts of the matching network (L2 to L4, C11 to C13) sit at Nordic's reference positions. The feed line curves up to the antenna between two rows of ground vias. Top-layer tracks are red, bottom-layer tracks are blue; the wide blue shapes are ground under the feed.")
+
+The rest of the board went to Fusion's autorouter, which I started. It left 15 nets open, most of them around the MCU. The AI's first repair attempt went in circles: fixing one track blocked another. What worked was to rip up everything around the MCU and route those 28 nets together, with a router it wrote that lets tracks compete for the crowded spots until they settle.
+
+The result did not look like a board a person had drawn, so I asked for tracks at 0, 45 and 90 degrees only. It redrew 38 nets. It also placed all 190 silkscreen labels with a small solver, and then lined up related labels in groups when I asked for that.
+
+![The routed four-layer board](../../assets/solar-e-ink-build/board-rev-i.png "The board that was built: 110 nets, 332 vias, parts on the top side only. The two inner layers are a ground plane and a 3.3 V plane, and are not drawn. The outline is the old board's, which is why almost half of it is empty.")
+
+One caveat remains. Nordic's layout is for a 1.6 mm board and mine is 1.0 mm, so the ground under the matching network is closer than in the reference. The antenna has not been tuned.
+
+## The factory turned nine parts the wrong way
+
+JLCPCB rejected the assembly files that Fusion exports. The AI wrote the BOM and the placement file in JLCPCB's own format: 171 parts, each part number checked against the supplier's description, and the rotations checked against JLCPCB's own footprints. Their preview showed every part the right way round.
+
+Then a human engineer at JLCPCB reviewed the order and sent back a "corrected part placement". For once, the errors were introduced by a person. The AI compared that picture with our file, part by part. Nine parts that had been right were now wrong: two diodes reversed, five chips turned by 180 degrees, and two turned by 90. Among them were the harvester, the regulator, the wake timer and the FRAM.
+
+![JLCPCB's placement picture with nine parts marked](../../assets/solar-e-ink-build/placement-corrections.png "JLCPCB's corrected placement, with the AI's marks. An orange box is a part to fix, and the green dot shows where its pin 1 or cathode has to be. Number 10 is the MCU, which was missing from the picture altogether.")
+
+It drew the picture above and drafted the reply, and I sent it. The second picture from JLCPCB had all nine right, but the MCU was still missing, which took one more message.
+
+I do not want to think about debugging a batch of boards with the regulator turned half a turn. Footprints without a pin-1 mark on the silkscreen invite this kind of correction, although the two QFN chips had their dots and were turned anyway.
+
+![The assembled board](../../assets/solar-e-ink-build/assembled-board.jpg "One of the assembled boards. The cut-out at the bottom left is for the battery, and the island at the top left carries the temperature and humidity sensor.")
+
+## Bring-up in a day
+
+The boards worked, and the bring-up took one day.
+
+The AI built its test firmware with the nRF Connect SDK from the command line and programmed it through the pogo pads. I do not enjoy holding a pogo probe against a board, so the next thing it built was a USB bootloader. MCUboot now starts in serial recovery when the USB bridge's control lines ask for it, and a small Python tool does the rest. After that everything went through the USB-C port, and I have not needed the probe since. By Saturday evening it had flashed the board 42 times.
+
+Then it went through the board, one block at a time:
+
+| Block | Result |
+| --- | --- |
+| Supply rails, serial port in both directions | Work |
+| Sensor, clock and regulator on I2C | All answer; the regulator reports 3.300 V |
+| 32 MHz crystal | 11 to 15 ppm fast |
+| 32.768 kHz crystal | 90 ppm fast; 50 ppm at the largest internal load capacitance |
+| FRAM | All 32,768 bytes written, read back and restored |
+| Display | Shows a test picture; a full refresh takes 1.57 s |
+| Battery measurement | Within 50 mV of my multimeter |
+| Power-down and wake by the timer, the buttons and the clock alarm | All three work on battery |
+| Radio | 498 Bluetooth packets from 21 devices in a 6-second scan |
+| Current between wakes | 3 µA, measured with my meter |
+
+The 32.768 kHz crystal is a real finding. It needs more load capacitance than the chip can provide, so a next revision needs a different crystal.
+
+One test needed some thought. On battery, the board cuts its own power after every wake, and the USB serial port is dead without USB. A device that switches itself off is hard to interview. So the test firmware kept its log in the FRAM, and showed a wake counter and the battery voltage on the display.
+
+![The board on the bench with the display attached, showing 001 and 4.01](../../assets/solar-e-ink-build/bring-up.jpg "The power-down test. The display shows the number of wakes since USB was unplugged and the battery voltage: wake 1, 4.01 V."){.narrow}
+
+## The solar charging that was not proven
+
+The first serious mistake came here.
+
+To check the harvester, the firmware sampled the chip's "charging" status line at every wake. Three wakes, three times 100 %. The AI reported that solar harvesting worked.
+
+I had covered the panel completely for the third wake. The line still said "charging". By that measure, the board charges best in a drawer.
+
+To its credit, it did not argue. It withdrew the conclusion, said what it had assumed without checking, and worked out that on battery the line is active whenever the converter runs, lit or dark. But the test had never had a control, and it had not asked what I did at each step.
+
+Its second attempt was a voltage trend: one battery reading per minute for half an hour, with the panel lit. The trend was flat, and it concluded that less than 1 or 2 mA was reaching the battery. That was wrong too. A Li-Po's voltage barely moves when you add a few milliamp-hours.
+
+What settled it was a multimeter in series with the battery: 10 mA flowing in, with a bright LED lamp 10 cm from the panel. Solar charging works. It took my meter to show it.
+
+## Firmware: a cold boot every minute
+
+On battery the board does not sleep. A timer chip switches the 3.3 V rail off, and the clock chip's alarm switches it on again at the next minute. Every update is a cold boot: read the time, the sensor and the battery, draw the screen, update the panel, power down.
+
+The old board did a full refresh every minute, and that black-and-white flash on my desk was the thing I wanted gone. A partial refresh needs the previous picture, and the display controller has lost it with the power. That is what the FRAM is for: it holds the last frame, 15,000 bytes, so the firmware can tell the panel what it is showing and drive only the pixels that differ. If nothing changed, the panel is not touched at all.
+
+For the screen itself I asked it to port the clock face of the old board's firmware, an Arduino project. It rewrote the drawing code in plain C for Zephyr, and compared its output with the original pixel by pixel.
+
+### Ghosting
+
+The first version looked like this after a few minutes.
+
+![The e-paper screen with grey remains of earlier digits behind the time](../../assets/solar-e-ink-build/ghosting.jpg "The first partial-refresh version. Pixels that should have gone back to white stayed grey.")
+
+Getting from there to a clean screen took most of an afternoon, and I was the test instrument: unplug, wait some minutes, look, report.
+
+The cause was the way each update ended. The old board's notes said the panel must be discharged before its power is cut, so the firmware forced a discharge right after the partial update. That cut the black-to-white transition short. Without the discharge the screen was clean on USB, and went grey on battery, while the board was off. What works is the panel's own partial update, then a pause of half a second, then a separate discharge cycle with an empty waveform.
+
+Then it tried to make that faster, and changed two settings at once. The greying came back, and it took more battery runs to find out which setting was to blame. It was the discharge speed, the one it had called safe.
+
+The settled sequence takes 1.5 s, almost as long as a full refresh. So the partial refresh saves no energy. What it buys is a screen that no longer flashes: an afternoon of work, for the privilege of not being blinked at.
+
+### Half a second of nothing
+
+Each wake had 0.48 s in it before the firmware even started. The AI's first explanation was that the bootloader waits for the 32 kHz crystal to settle. It patched one byte of the bootloader to skip that wait, and nothing changed, except the bootloader.
+
+So it measured. It wrote a small test and timed the start-up with a hardware timer: the system timer was clocked from that crystal, and the chip waited 487.5 ms for it at every cold start, bootloader or not. The fix was to run the timer from the internal oscillator. That meant changing eight bytes of the installed bootloader, in place, over USB, with a rehearsal and a backup first. From reset to the firmware's first output now takes 48 ms instead of 475.
+
+### The rest of it
+
+The minute alarm keeps the updates on the minute: the board's own counter stood at 1,159 alarm wakes when I last read it. The three buttons on top of the case wake it too. The first press only shows what each button does, as labels on the screen right under the buttons. From there you reach a details page, the settings, and a full refresh. There is a screen for a clock that has lost its time, and one for an empty battery.
+
+![Six screens of the firmware: the clock face, the face with button labels, an unset clock, the battery-empty screen, the details page and the settings](../../assets/solar-e-ink-build/ui-screens.png "The firmware's screens, drawn on the computer by the firmware's own drawing code.")
+
+### A bug only the battery could see
+
+On the day I assembled the device I tried to set the time with the buttons, and nothing happened. After I had also changed the time zone, the clock was two hours ahead.
+
+The AI first suspected the wake timer and started to rewrite the settings. I pointed at the time zone, and that led it to the real cause. The line that writes the time to the clock chip sat inside a logging statement, and logging is only active while the USB console is on. On USB, where it had tested the settings page, everything worked. On battery the time zone was saved and the time was not. The clock knew where it was, but not when.
+
+The fix was one line. It also added a console command that switches the logging off, so that the next button feature can be tested the way it will run.
+
+Updating the finished device is easy, at least. One command builds the firmware, uploads it through the USB-C port in about 15 seconds and sets the clock from my computer.
+
+## A case, three times
+
+The case started from the old one. In November the AI modelled all 171 parts from their datasheet dimensions, so that the board in Fusion was a real 3D object, and added the display with its folded flex cable, the battery and the solar panel. It then changed the old case to fit: a new USB opening, a little more room for the battery, a pocket for the flex fold.
+
+I also asked for a stand, held by magnets. The rule was child safety, so no magnet may be reachable: the ones in the stand are sealed inside the print, and the ones in the case are closed in by the solar panel.
+
+![A rendering of the device on its stand, seen from the front](../../assets/solar-e-ink-build/render-front.jpg "The device as modelled in Fusion. The solar panel is the whole back, and the stand stays below the panel's edge so that it does not shade it.")
+![A rendering of the device from behind, with the solar panel](../../assets/solar-e-ink-build/render-back.jpg)
+
+The stand took several rounds, all on taste and fit: too bulky, too long, slot too tight, magnets too weak. For the magnets it calculated the pull instead of guessing, and doubled them up in the stand.
+
+The case went worse. The model said the board fitted. The printed case said I had to force it in, because there was 0.1 mm of clearance. And the solar panel slid out sideways. Revision 2 widened the pocket, closed one end of the panel's groove, deepened the two lips that hold the panel, and added a slim bar that pins the board down.
+
+I printed revision 2 and could not assemble it at all. As a sculpture, it was fine. The deeper lips had made the opening narrower than the board. The plan was to tilt the board in under one lip, and with a few tenths of a millimetre to spare that does not work in the hand. The panel could not slide into its closed groove either, because it has two wires soldered to its back. And the bar's dovetail keys were too fine for my printer.
+
+The AI answered with four new ways to build the case. I asked for less: remove the two hooks on the USB side, put a second bar there, and make each lip 0.2 mm shorter so the panel can be pushed in. That is revision 3, and it is the case in the photos.
+
+![A rendering of the inside of the case with the solar panel removed](../../assets/solar-e-ink-build/render-inside.jpg "Inside, with the solar panel taken off: the board, the battery in its cut-out, and the two bars along the short edges that keep the board down.")
+
+![The back of the finished device](../../assets/solar-e-ink-build/assembled-back.jpg "The finished device from behind.")
+
+## What it was good at
+
+Bring-up. Writing a test for every block of a new board, and the tooling around it, is exactly the kind of work that takes me evenings. It took the AI hours, and the tests were good ones.
+
+Measuring when a theory failed. The half-second boot delay was not found by reasoning. It was found with a timer, after the reasoning had been wrong.
+
+Reading. The clock chip's supply limits, the display controller's waveform tables and the wake timer's fine print all came out of datasheets I would have skimmed.
+
+Checking other people's work. Nine wrongly turned parts in a factory's picture is a tedious thing to find, and it found all nine.
+
+## Where it fell short
+
+It concluded too early. The solar test had no control, and the voltage trend could not show what it claimed to show. Both times it was confident, and both times my meter said otherwise.
+
+It designed the case for the model, not for my hands. Every clearance in revision 2 was checked, and nobody could have put it together.
+
+It removed a part I had asked for. The clock was meant to have a small backup capacitor. When the clock moved to the battery supply, the capacitor went away as a side effect, and I found out almost three weeks later, with the boards on my desk. They lose the time whenever the battery is disconnected.
+
+It tested where it was comfortable. The settings page was verified on USB, with simulated button presses. The first real use was on battery.
+
+And it still needs a person in the loop for anything physical. I held the probe, read the meter, looked at the grey pixels and ran the printer. I was, in effect, the peripheral.
+
+## What is left
+
+A next board revision already has a list: the backup capacitor, a crystal that matches the chip, pin-1 marks on the silkscreen, and perhaps a proper USB charger, because USB charges through the same harvester as the panel and manages only 8 or 9 mA.
+
+Some things are simply not measured yet: the energy of one wake, how long a charge lasts in the dark, and what the panel delivers behind a window in winter. The radio works but the firmware does not use it. And the settings menu has a limit I have not fixed: on battery, the wake timer's datasheet says it cuts the power 60 seconds after a button press, whatever the firmware is doing.
+
+Still, there is a clock on my desk. I did not draw its schematic, place its parts or write its firmware. I did have to check all three.
+
+## The numbers
+
+As before, the accounting comes last. These figures cover the work after the first article, from 14 November to 12 December, and were counted the same way.
+
+| Day | What happened | AI working time | Model requests | Generated tokens | New input tokens | Cached re-reads |
+| --- | --- | --- | --- | --- | --- | --- |
+| 22 Nov | Audit, revisions H and I, placement, RF section, routing preparation | 251 min | 837 | 1.15 M | 5.09 M | 318 M |
+| 24 Nov | Routing repair, silkscreen, JLCPCB files, 3D models, case and stand | 202 min | 582 | 0.88 M | 2.77 M | 297 M |
+| 25 and 26 Nov | JLCPCB's placement review | 10 min | 44 | 61 k | 1.73 M | 25 M |
+| 11 Dec | Bring-up, USB bootloader, clock firmware, bootloader patch, case revision 2 | 246 min | 419 | 1.12 M | 2.26 M | 226 M |
+| 12 Dec | Hold-down bars, case revision 3, the time-setting bug | 57 min | 73 | 278 k | 1.30 M | 24 M |
+| Other | Pictures for the first article, one question | 21 min | 50 | 104 k | 0.83 M | 15 M |
+| **Total** | | **787 min (13.1 h)** | **2,005** | **3.59 M** | **13.99 M** | **905 M** |
+
+The work in November ran mostly on Claude Opus 5.5, and the work in December on Fable 5.2. Research agents made 289 of the requests. The conversation was summarized six times to fit.
+
+Together with the first article, the whole project comes to 2,849 model requests, 5.55 million generated tokens and 20.8 hours of AI working time. In that time it ran 475 scripts in Fusion, built the firmware 46 times and flashed the board 42 times.
+
+I have not converted this part into dollars: it ran on two different models.
