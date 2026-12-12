@@ -2,6 +2,7 @@
 title: Hacktor Watch
 description: An open hardware smartwatch with firmware you can shape. Build it, program it, wear it.
 status: active
+added: 2026-11-14
 cover: ../../assets/hacktor-watch/on-wrist.jpg
 coverAlt: A Hacktor Watch with a red strap on a wrist, its round screen showing the word Hello.
 links:

@@ -61,12 +61,13 @@ title: My Project
 description: One sentence about what it is.
 status: active            # active, paused, shipped or archived
 started: 2026-03-01       # optional
+added: 2026-03-15         # the day the page was added; projects are listed newest first
 cover: ../../assets/my-project/cover.jpg
 coverAlt: What the cover image shows
 links:
   - label: Source code
     href: https://github.com/dantudose/my-project
-order: 1                  # optional: lower numbers are listed first
+order: 1                  # optional: overrides the date order; lower numbers are listed first
 ---
 
 An overview, a spec table, anything else worth keeping on the project page.

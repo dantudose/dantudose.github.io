@@ -22,9 +22,15 @@ const newestFirst = (a: { data: { date: Date } }, b: { data: { date: Date } }) =
 
 export const getArticles = async () => (await getCollection('articles', isLive)).sort(newestFirst);
 export const getNotes = async () => (await getCollection('notes', isLive)).sort(newestFirst);
+// Projects are listed by the day they were added to the site, newest first (`started` stands in when
+// `added` is missing). `order` still wins when it is set, and the title settles a tie.
+const addedAt = (project: Project) => (project.data.added ?? project.data.started)?.valueOf() ?? 0;
 export const getProjects = async () =>
   (await getCollection('projects', isLive)).sort(
-    (a, b) => a.data.order - b.data.order || a.data.title.localeCompare(b.data.title),
+    (a, b) =>
+      a.data.order - b.data.order ||
+      addedAt(b) - addedAt(a) ||
+      a.data.title.localeCompare(b.data.title),
   );
 
 export const articleItem = (entry: Article): Item => ({

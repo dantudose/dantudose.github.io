@@ -2,6 +2,7 @@
 title: SenseRing
 description: An open-source smart ring for biosensing and motion tracking, in a format you can build, program and improve.
 status: active
+added: 2026-11-14
 cover: ../../assets/sensering/on-finger.jpg
 coverAlt: A white SenseRing prototype worn on a finger.
 links:

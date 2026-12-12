@@ -3,6 +3,7 @@ title: Solar E-Ink
 description: A solar-powered e-paper desk clock built around the nRF54L15. It switches itself off between updates and redraws only what changed.
 status: active
 started: 2026-11-12
+added: 2026-12-12
 cover: ../../assets/solar-e-ink-build/project-cover.jpg
 coverAlt: A white 3D-printed frame on a small stand, holding an e-paper screen that shows the time, the date, the temperature and the humidity.
 links:

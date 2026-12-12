@@ -41,10 +41,12 @@ const projects = defineCollection({
       description: z.string(),
       status: z.enum(['active', 'paused', 'shipped', 'archived']).default('active'),
       started: z.coerce.date().optional(),
+      // The day the project page was added to the site. Projects are listed newest first by this date.
+      added: z.coerce.date().optional(),
       links: z.array(z.object({ label: z.string(), href: z.url() })).default([]),
       cover: image().optional(),
       coverAlt: z.string().default(''),
-      // Lower numbers are listed first.
+      // Overrides the date order when set: lower numbers are listed first.
       order: z.number().default(0),
       draft: z.boolean().default(false),
     }),
