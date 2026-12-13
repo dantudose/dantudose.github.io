@@ -13,11 +13,11 @@ A month ago I [asked an AI to design a solar e-ink board](/articles/solar-e-ink-
 
 This is the second half. The board was routed again, manufactured and assembled. It was tested block by block, got its firmware and a case, and it now stands on my desk and shows the time.
 
-The AI was Claude again, in Claude Code. It worked for another 15 hours, spread over seven days, and I typed about 200 prompts.
+The AI was Claude again, in Claude Code. It worked for another 16 hours, spread over seven days, and I typed about 200 prompts.
 
 Here is the short version. It is a real, working device: it wakes once a minute, redraws only the pixels that changed, and draws 3 µA in between. The AI brought up every block of the board in a single day, and it found and fixed things I would not have looked for. It was also plainly wrong several times. It "proved" solar charging with a signal that means nothing. It designed a case that could not be assembled. It removed a part I had asked for. And it shipped a bug that its own tests could not see.
 
-Since then the clock has also learned English, to be set up from a phone, and to switch itself off for shipping.
+Since then the clock has also learned English, to be set up from a phone, to switch itself off for shipping, and to report the room to Home Assistant.
 
 Everything is on GitHub: [dantudose/Solar-E-Ink-nRF54](https://github.com/dantudose/Solar-E-Ink-nRF54).
 
@@ -149,7 +149,7 @@ So it measured. It wrote a small test and timed the start-up with a hardware tim
 
 ### The rest of it
 
-The minute alarm keeps the updates on the minute: the board's own counter stood at 1,159 alarm wakes when I last read it. The three buttons on top of the case wake it too. The first press only shows what each button does, as labels on the screen right under the buttons. From there you reach a details page, setup (more on that below), and a full refresh. There is a screen for an empty battery, and every screen comes in Romanian or English: the language is the last item of the settings.
+The minute alarm keeps the updates on the minute: the board's own counter stood at 1,159 alarm wakes when I last read it. The three buttons on top of the case wake it too. The first press only shows what each button does, as labels on the screen right under the buttons. From there you reach a details page, setup (more on that below), and a full refresh. There is a screen for an empty battery, and every screen comes in Romanian or English: the language is one of the settings.
 
 ![Six screens of the firmware: the clock face, the face with button labels, an unset clock, the battery-empty screen, the details page and the settings](../../assets/solar-e-ink-build/ui-screens.png "The firmware's screens, drawn on the computer by the firmware's own drawing code. They are shown in English here; the interface also comes in Romanian, as in the photos.")
 
@@ -192,7 +192,7 @@ The page uses Web Bluetooth, which lets a web page talk to a nearby device once 
 
 ![On the left, the clock's setup screen: a QR code, a 4-digit code and the page's address, with Manual and Done above the buttons. On the right, the setup page on a phone, showing the time, the time zone Europe/Bucharest, EU summer time, the code, the language and a Connect button.](../../assets/solar-e-ink-build/phone-setup.png "A clock that is not set shows the setup screen. Its QR code opens the page on the right, with the clock's name and code already filled in.")
 
-The QR code carries the clock's Bluetooth name and a 4-digit code that is also on its screen. The clock only takes settings that come with that code, so a neighbour cannot set your clock from the next flat. The page reads the phone's time and time zone, works out whether the zone follows EU, US or no summer time, and sends all of it, with the language, in one message of ten bytes. The radio is on only while the setup screen is open; the minute updates never start it.
+The QR code carries the clock's Bluetooth name and a 4-digit code that is also on its screen. The clock only takes settings that come with that code, so a neighbour cannot set your clock from the next flat. The page reads the phone's time and time zone, works out whether the zone follows EU, US or no summer time, and sends all of it, with the language, in one message of ten bytes. The radio is on only while the setup screen is open, unless the clock is asked to talk to Home Assistant, of which more below.
 
 The AI tested the clock's side before any phone came near it. It wrote a small Bluetooth client for my Mac that sends exactly the bytes the page sends. macOS refused to run it twice, because a command-line program may not use Bluetooth, so the client ended up as a tiny app. After that the clock refused a wrong code, took the right one, and set itself to the Mac's time to the second.
 
@@ -210,6 +210,22 @@ It cannot switch off completely. The wake timer powers the board every 60 second
 
 A truly silent ship mode needs one pin of the wake timer moved from the battery to ground, which puts the timer in one-shot mode. That went into [the notes for the next board revision](https://github.com/dantudose/Solar-E-Ink-nRF54/blob/main/Hardware/next_revision.md).
 
+## Talking to Home Assistant
+
+A clock with a thermometer in it is a sensor that has not been told yet, so I asked for a real IoT device, over Bluetooth or Zigbee. The AI suggested starting with Bluetooth, in the BTHome format: the sensor simply announces its readings in Bluetooth advertisements, with no pairing and no connection, and Home Assistant finds it by itself. Zigbee could wait until the clock needs to receive things too. It would mean a newer SDK, and a network to rejoin at every one of the clock's cold starts.
+
+I have three gateways that could listen, and the AI checked all three before writing any code. Home Assistant, on a Raspberry Pi at work, reads BTHome out of the box. My Samsung SmartThings hub at home cannot hear Bluetooth broadcasts at all; the workaround people use is a second Raspberry Pi that passes them on. The generic Tuya gateway only talks to Tuya's own devices. One out of three, and it is the one at the office.
+
+At every minute update the clock now sends the temperature, the humidity, the battery level and voltage, and whether USB is plugged in. It sends them while the display refreshes: about 15 packets in the second and a half that the refresh takes anyway. The first version still made every wake 22 ms longer, because starting Bluetooth held up the main program before the refresh began. The AI moved the start into a background thread that only runs while the main one waits for the display. Now only a wake with nothing to redraw, which is rare, pays about 18 ms.
+
+The broadcast is not encrypted, so anyone walking past can read my room's temperature. That is why it is off out of the box. It got its own row in the settings, which did not fit: the page had to move to a smaller font to take a fifth row, and the smaller font had no Romanian letters, so "Română" came out as "Romn" until the AI added the three letters it was missing. When the broadcast is on, a Bluetooth sign sits next to the battery. The setup page has a checkbox for it too. The QR code tells the page how the clock is set, so setting the time from a phone again does not quietly switch the broadcast off.
+
+![On the left, the clock face with a small Bluetooth sign left of the battery percentage. On the right, the settings page with a fifth row, Bluetooth, set to On.](../../assets/solar-e-ink-build/home-assistant.png "With the broadcast on, a Bluetooth sign appears next to the battery. The switch is the last row of the settings.")
+
+To check the readings, the AI wrote one more small Mac app, which decodes BTHome the way Home Assistant does. Every value matched the clock's own log, to the hundredth of a degree. Then it tested the switch through the buttons, sent one press too many and set my clock to English. It noticed, and put it back.
+
+Two things are not tested yet: Home Assistant itself, and the setup page's checkbox with a real clock on the other end. So far the checkbox has only talked to a pretend clock in a browser. The AI's Mac app, rebuilt to send the new message, got stuck behind what looks like a macOS permission prompt, and clicking that is my job.
+
 ## What it was good at
 
 Bring-up. Writing a test for every block of a new board, and the tooling around it, is exactly the kind of work that takes me evenings. It took the AI hours, and the tests were good ones.
@@ -221,6 +237,8 @@ Reading. The clock chip's supply limits, the display controller's waveform table
 Checking other people's work. Nine wrongly turned parts in a factory's picture is a tedious thing to find, and it found all nine.
 
 Testing what I could not see. The Bluetooth path was proven with a stand-in for the phone before the page existed, so my phone worked at the first real try.
+
+Asking before building. It found out that two of my three gateways could not read the clock before it wrote a line of the broadcast.
 
 ## Where it fell short
 
@@ -242,11 +260,13 @@ A next board revision already has [a list](https://github.com/dantudose/Solar-E-
 
 Some things are simply not measured yet: the energy of one wake, the current in ship mode, how long a charge lasts in the dark, and what the panel delivers behind a window in winter. And the menus have a limit I have not fixed: on battery, the wake timer's datasheet says it cuts the power 60 seconds after a button press, whatever the firmware is doing.
 
+Home Assistant has not seen the clock yet. When it has, the broadcast could be encrypted: BTHome supports it, with a key that Home Assistant is given once.
+
 Still, there is a clock on my desk. I did not draw its schematic, place its parts or write its firmware. I did have to check all three.
 
 ## The numbers
 
-As before, the accounting comes last. These figures cover the work after the first article, from 14 November to 13 December, and were counted the same way. They include writing this article, which the AI also drafted.
+As before, the accounting comes last. These figures cover the work after the first article, from 14 November to 13 December, and were counted the same way. They include writing this article and its two updates, which the AI also drafted.
 
 | Day | What happened | AI working time | Model requests | Generated tokens | New input tokens | Cached re-reads |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -257,11 +277,12 @@ As before, the accounting comes last. These figures cover the work after the fir
 | 12 Dec | Hold-down bars, case revision 3, the time-setting bug | 57 min | 73 | 278 k | 1.30 M | 24 M |
 | 12 and 13 Dec | This article, its pictures and renders, the GitHub repository, the project page | 67 min | 220 | 345 k | 1.00 M | 105 M |
 | 13 Dec | English interface, phone setup over Bluetooth, the setup page, ship mode | 54 min | 152 | 233 k | 1.67 M | 115 M |
+| 13 Dec | The Home Assistant broadcast, its switch and its sign; two updates to this article | 59 min | 172 | 203 k | 0.40 M | 66 M |
 | Other | Pictures for the first article, one question | 21 min | 50 | 104 k | 0.83 M | 15 M |
-| **Total** | | **908 min (15.1 h)** | **2,377** | **4.17 M** | **16.66 M** | **1,124 M** |
+| **Total** | | **967 min (16.1 h)** | **2,549** | **4.37 M** | **17.06 M** | **1,190 M** |
 
-The work in November ran mostly on Claude Opus 5.5, and the work in December on Fable 5.2, except the phone setup and ship mode, which ran on Opus 5.5 again. Helper agents made 336 of the requests. The conversation was summarized six times to fit.
+The work in November ran mostly on Claude Opus 5.5, and the work in December on Fable 5.2, except the phone setup, ship mode and Home Assistant, which ran on Opus 5.5 again. Helper agents made 339 of the requests. The conversation was summarized seven times to fit.
 
-Together with the first article, the whole project comes to 3,221 model requests, 6.13 million generated tokens and 22.8 hours of AI working time. In that time it made about 490 calls into Fusion, built the firmware 57 times and flashed the board 52 times.
+Together with the first article, the whole project comes to 3,393 model requests, 6.33 million generated tokens and 23.8 hours of AI working time. In that time it made about 490 calls into Fusion, built the firmware 66 times and flashed the board 60 times.
 
 I have not converted this part into dollars: it ran on two different models.
