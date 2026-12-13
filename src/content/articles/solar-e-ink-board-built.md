@@ -148,7 +148,7 @@ So it measured. It wrote a small test and timed the start-up with a hardware tim
 
 The minute alarm keeps the updates on the minute: the board's own counter stood at 1,159 alarm wakes when I last read it. The three buttons on top of the case wake it too. The first press only shows what each button does, as labels on the screen right under the buttons. From there you reach a details page, the settings, and a full refresh. There is a screen for a clock that has lost its time, and one for an empty battery.
 
-![Six screens of the firmware: the clock face, the face with button labels, an unset clock, the battery-empty screen, the details page and the settings](../../assets/solar-e-ink-build/ui-screens.png "The firmware's screens, drawn on the computer by the firmware's own drawing code.")
+![Six screens of the firmware: the clock face, the face with button labels, an unset clock, the battery-empty screen, the details page and the settings](../../assets/solar-e-ink-build/ui-screens.png "The firmware's screens, drawn on the computer by the firmware's own drawing code. They are shown in English here; the interface also comes in Romanian, as in the photos.")
 
 ### A bug only the battery could see
 
