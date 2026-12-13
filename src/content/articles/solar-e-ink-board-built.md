@@ -2,6 +2,7 @@
 title: The AI-designed solar e-ink board is now a clock on my desk
 description: Part two of the experiment. The board was routed again on four layers, assembled by JLCPCB, brought up in a day and put in a printed case. It works, and the AI got several things wrong along the way.
 date: 2026-12-12
+updated: 2026-12-13
 tags: [ai, pcb, e-ink, firmware, 3d-printing]
 project: solar-e-ink
 cover: ../../assets/solar-e-ink-build/assembled-front.jpg
@@ -12,9 +13,11 @@ A month ago I [asked an AI to design a solar e-ink board](/articles/solar-e-ink-
 
 This is the second half. The board was routed again, manufactured and assembled. It was tested block by block, got its firmware and a case, and it now stands on my desk and shows the time.
 
-The AI was Claude again, in Claude Code. It worked for another 13 hours, spread over six days, and I typed about 180 prompts.
+The AI was Claude again, in Claude Code. It worked for another 15 hours, spread over seven days, and I typed about 200 prompts.
 
 Here is the short version. It is a real, working device: it wakes once a minute, redraws only the pixels that changed, and draws 3 µA in between. The AI brought up every block of the board in a single day, and it found and fixed things I would not have looked for. It was also plainly wrong several times. It "proved" solar charging with a signal that means nothing. It designed a case that could not be assembled. It removed a part I had asked for. And it shipped a bug that its own tests could not see.
+
+Since then the clock has also learned English, to be set up from a phone, and to switch itself off for shipping.
 
 Everything is on GitHub: [dantudose/Solar-E-Ink-nRF54](https://github.com/dantudose/Solar-E-Ink-nRF54).
 
@@ -146,7 +149,7 @@ So it measured. It wrote a small test and timed the start-up with a hardware tim
 
 ### The rest of it
 
-The minute alarm keeps the updates on the minute: the board's own counter stood at 1,159 alarm wakes when I last read it. The three buttons on top of the case wake it too. The first press only shows what each button does, as labels on the screen right under the buttons. From there you reach a details page, the settings, and a full refresh. There is a screen for a clock that has lost its time, and one for an empty battery.
+The minute alarm keeps the updates on the minute: the board's own counter stood at 1,159 alarm wakes when I last read it. The three buttons on top of the case wake it too. The first press only shows what each button does, as labels on the screen right under the buttons. From there you reach a details page, setup (more on that below), and a full refresh. There is a screen for an empty battery, and every screen comes in Romanian or English: the language is the last item of the settings.
 
 ![Six screens of the firmware: the clock face, the face with button labels, an unset clock, the battery-empty screen, the details page and the settings](../../assets/solar-e-ink-build/ui-screens.png "The firmware's screens, drawn on the computer by the firmware's own drawing code. They are shown in English here; the interface also comes in Romanian, as in the photos.")
 
@@ -181,6 +184,32 @@ The AI answered with four new ways to build the case. I asked for less: remove t
 
 ![The back of the finished device](../../assets/solar-e-ink-build/assembled-back.jpg "The finished device from behind.")
 
+## Out of the box
+
+A clock that has to be set with three buttons is a clock that will show the wrong time. So I asked for a proper out-of-box experience: a QR code on the screen, a web page on the phone, and the phone sets the clock.
+
+The page uses Web Bluetooth, which lets a web page talk to a nearby device once the user picks it from a list. Chrome on Android has it, and so do Chrome and Edge on a computer. No browser on an iPhone does: they all run on Apple's engine, which has never implemented it. On an iPhone the page points to Bluefy, a free browser that does, and any clock can still be set by hand.
+
+![On the left, the clock's setup screen: a QR code, a 4-digit code and the page's address, with Manual and Done above the buttons. On the right, the setup page on a phone, showing the time, the time zone Europe/Bucharest, EU summer time, the code, the language and a Connect button.](../../assets/solar-e-ink-build/phone-setup.png "A clock that is not set shows the setup screen. Its QR code opens the page on the right, with the clock's name and code already filled in.")
+
+The QR code carries the clock's Bluetooth name and a 4-digit code that is also on its screen. The clock only takes settings that come with that code, so a neighbour cannot set your clock from the next flat. The page reads the phone's time and time zone, works out whether the zone follows EU, US or no summer time, and sends all of it, with the language, in one message of ten bytes. The radio is on only while the setup screen is open; the minute updates never start it.
+
+The AI tested the clock's side before any phone came near it. It wrote a small Bluetooth client for my Mac that sends exactly the bytes the page sends. macOS refused to run it twice, because a command-line program may not use Bluetooth, so the client ended up as a tiny app. After that the clock refused a wrong code, took the right one, and set itself to the Mac's time to the second.
+
+The first time I scanned the code with my phone I got a 404: the page was not online yet. The second time it worked. Then I opened the settings by hand, changed nothing and pressed Done, and the clock went back to the minute it had shown when the menu opened. Twice. This flaw had been in the AI's notes for a day. Now Done leaves a running clock alone unless the time was actually changed.
+
+All of this has a price. The firmware grew from 83 to about 200 KB, and every wake starts 32 ms later, because the bootloader checks the larger image each time. That is about 2 % of a wake.
+
+### Ship mode
+
+A clock in a box should not spend its battery telling the box the time. Ship mode switches it off. Off on the Info page does it and keeps the time; a console command also clears the time and settings, so that a new owner starts at the setup screen. Either way the e-paper keeps a picture on the screen for free.
+
+![The screen of a switched-off clock: a power symbol, "Clock off", "It keeps the time" and "Press any button to switch it on".](../../assets/solar-e-ink-build/ship-mode.png "What a switched-off clock shows. It costs nothing to keep on the screen."){.narrow}
+
+It cannot switch off completely. The wake timer powers the board every 60 seconds whatever the firmware does, because its interval is set by a resistor. So in ship mode every timer wake switches off again within about a tenth of a second. A button press, on the other hand, has to switch the clock on, even a press too short to be seen at start-up. The firmware tells the two apart by timing: at every wake it reads the clock chip to a hundredth of a second, and a wake that does not come 60 seconds after the last one was a button. On battery it switched off sixteen times in a row, then came back on when I pressed a button. The estimate is 10 to 15 µA instead of about 200 µA; I have not measured it yet.
+
+A truly silent ship mode needs one pin of the wake timer moved from the battery to ground, which puts the timer in one-shot mode. That went into [the notes for the next board revision](https://github.com/dantudose/Solar-E-Ink-nRF54/blob/main/Hardware/next_revision.md).
+
 ## What it was good at
 
 Bring-up. Writing a test for every block of a new board, and the tooling around it, is exactly the kind of work that takes me evenings. It took the AI hours, and the tests were good ones.
@@ -190,6 +219,8 @@ Measuring when a theory failed. The half-second boot delay was not found by reas
 Reading. The clock chip's supply limits, the display controller's waveform tables and the wake timer's fine print all came out of datasheets I would have skimmed.
 
 Checking other people's work. Nine wrongly turned parts in a factory's picture is a tedious thing to find, and it found all nine.
+
+Testing what I could not see. The Bluetooth path was proven with a stand-in for the phone before the page existed, so my phone worked at the first real try.
 
 ## Where it fell short
 
@@ -201,19 +232,21 @@ It removed a part I had asked for. The clock was meant to have a small backup ca
 
 It tested where it was comfortable. The settings page was verified on USB, with simulated button presses. The first real use was on battery.
 
+It left a known flaw in place. That the settings wound the clock back was in its own notes, and it stayed there until it happened to me.
+
 And it still needs a person in the loop for anything physical. I held the probe, read the meter, looked at the grey pixels and ran the printer. I was, in effect, the peripheral.
 
 ## What is left
 
-A next board revision already has a list: the backup capacitor, a crystal that matches the chip, pin-1 marks on the silkscreen, and perhaps a proper USB charger, because USB charges through the same harvester as the panel and manages only 8 or 9 mA.
+A next board revision already has [a list](https://github.com/dantudose/Solar-E-Ink-nRF54/blob/main/Hardware/next_revision.md): the wake timer in one-shot mode, the backup capacitor, a crystal that matches the chip, pin-1 marks on the silkscreen, and perhaps a proper USB charger, because USB charges through the same harvester as the panel and manages only 8 or 9 mA.
 
-Some things are simply not measured yet: the energy of one wake, how long a charge lasts in the dark, and what the panel delivers behind a window in winter. The radio works but the firmware does not use it. And the settings menu has a limit I have not fixed: on battery, the wake timer's datasheet says it cuts the power 60 seconds after a button press, whatever the firmware is doing.
+Some things are simply not measured yet: the energy of one wake, the current in ship mode, how long a charge lasts in the dark, and what the panel delivers behind a window in winter. And the menus have a limit I have not fixed: on battery, the wake timer's datasheet says it cuts the power 60 seconds after a button press, whatever the firmware is doing.
 
 Still, there is a clock on my desk. I did not draw its schematic, place its parts or write its firmware. I did have to check all three.
 
 ## The numbers
 
-As before, the accounting comes last. These figures cover the work after the first article, from 14 November to 12 December, and were counted the same way.
+As before, the accounting comes last. These figures cover the work after the first article, from 14 November to 13 December, and were counted the same way. They include writing this article, which the AI also drafted.
 
 | Day | What happened | AI working time | Model requests | Generated tokens | New input tokens | Cached re-reads |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -222,11 +255,13 @@ As before, the accounting comes last. These figures cover the work after the fir
 | 25 and 26 Nov | JLCPCB's placement review | 10 min | 44 | 61 k | 1.73 M | 25 M |
 | 11 Dec | Bring-up, USB bootloader, clock firmware, bootloader patch, case revision 2 | 246 min | 419 | 1.12 M | 2.26 M | 226 M |
 | 12 Dec | Hold-down bars, case revision 3, the time-setting bug | 57 min | 73 | 278 k | 1.30 M | 24 M |
+| 12 and 13 Dec | This article, its pictures and renders, the GitHub repository, the project page | 67 min | 220 | 345 k | 1.00 M | 105 M |
+| 13 Dec | English interface, phone setup over Bluetooth, the setup page, ship mode | 54 min | 152 | 233 k | 1.67 M | 115 M |
 | Other | Pictures for the first article, one question | 21 min | 50 | 104 k | 0.83 M | 15 M |
-| **Total** | | **787 min (13.1 h)** | **2,005** | **3.59 M** | **13.99 M** | **905 M** |
+| **Total** | | **908 min (15.1 h)** | **2,377** | **4.17 M** | **16.66 M** | **1,124 M** |
 
-The work in November ran mostly on Claude Opus 5.5, and the work in December on Fable 5.2. Research agents made 289 of the requests. The conversation was summarized six times to fit.
+The work in November ran mostly on Claude Opus 5.5, and the work in December on Fable 5.2, except the phone setup and ship mode, which ran on Opus 5.5 again. Helper agents made 336 of the requests. The conversation was summarized six times to fit.
 
-Together with the first article, the whole project comes to 2,849 model requests, 5.55 million generated tokens and 20.8 hours of AI working time. In that time it ran 475 scripts in Fusion, built the firmware 46 times and flashed the board 42 times.
+Together with the first article, the whole project comes to 3,221 model requests, 6.13 million generated tokens and 22.8 hours of AI working time. In that time it made about 490 calls into Fusion, built the firmware 57 times and flashed the board 52 times.
 
 I have not converted this part into dollars: it ran on two different models.
