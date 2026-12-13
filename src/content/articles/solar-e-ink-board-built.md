@@ -13,11 +13,11 @@ A month ago I [asked an AI to design a solar e-ink board](/articles/solar-e-ink-
 
 This is the second half. The board got routed again, manufactured and assembled. It was tested block by block, got its firmware and a case, and it now sits on my desk and tells the time. Which, for a clock, is a pretty decent career.
 
-The AI was Claude again, running in Claude Code. It worked for another 17 hours, spread over seven days, and I typed about 220 prompts.
+The AI was Claude again, running in Claude Code. It worked for another 17 and a half hours, spread over seven days, and I typed about 240 prompts.
 
 So, here's the short version. It's a real, working device: it wakes up once a minute, redraws only the pixels that changed, and sips 3 µA in between. The AI brought up every block of the board in a single day, and it found and fixed things I wouldn't have thought to look for. It was also plainly, confidently wrong several times. It "proved" solar charging with a signal that means nothing. It designed a case that couldn't be assembled. It removed a part I had asked for. And it shipped a bug that its own tests couldn't see.
 
-Since then, the clock has also learned English, how to be set up from a phone, how to switch itself off for shipping, how to gossip about my room to Home Assistant, and how not to go grey in the sun.
+Since then, the clock has also learned English, how to be set up from a phone, how to switch itself off for shipping, how to gossip about my room to Home Assistant, how not to go grey in the sun, and how to keep a diary.
 
 Everything is on GitHub: [dantudose/Solar-E-Ink-nRF54](https://github.com/dantudose/Solar-E-Ink-nRF54). Now, let me show you how it all came together.
 
@@ -165,7 +165,7 @@ So it did what it should have done in the first place: it measured. It wrote a s
 
 ### Buttons, Menus and Other Niceties
 
-The minute alarm keeps the updates on the minute: the board's own counter stood at 1,159 alarm wakes when I last read it. The three buttons on top of the case wake it too. The first press only shows what each button does, as labels on the screen right under the buttons, so no manual required. From there you get to a details page, setup (more on that below), and a full refresh. There's a screen for an empty battery, and every screen comes in Romanian or English: the language is one of the settings.
+The minute alarm keeps the updates on the minute: the board's own counter stood at 1,159 alarm wakes when I last read it. The three buttons on top of the case wake it too. The first press only shows what each button does, as labels on the screen right under the buttons, so no manual required. From there you get to a details page, setup and graphs (more on both below). There's a screen for an empty battery, and every screen comes in Romanian or English: the language is one of the settings.
 
 ![Six screens of the firmware: the clock face, the face with button labels, an unset clock, the battery-empty screen, the details page and the settings](../../assets/solar-e-ink-build/ui-screens.png "The firmware's screens, drawn on the computer by the firmware's own drawing code. They are shown in English here; the interface also comes in Romanian, as in the photos.")
 
@@ -242,6 +242,26 @@ To check the readings, the AI wrote one more small Mac app, which decodes BTHome
 
 Two things aren't tested yet: Home Assistant itself, and the setup page's checkbox with a real clock on the other end. So far, the checkbox has only talked to a pretend clock in a browser. The AI's Mac app, rebuilt to send the new message, got stuck behind what looks like a macOS permission prompt, and clicking that is my job.
 
+## Dear Diary: a Week in the FRAM
+
+The FRAM chip on the board holds 32 KB, and it had exactly one job: remembering the last frame while the power is off, so that the next update can be a partial refresh. So one evening I asked the AI how much of it we were actually using. The frame takes 15,000 bytes and the settings another 76, which left about 17 KB doing nothing. Well, almost nothing: the bring-up test firmware had parked its own data in the top 8 KB.
+
+Free memory next to a thermometer is basically an invitation. I asked for a log of the temperature, the humidity, the battery and everything else worth logging, once every 5 minutes, in a circular buffer that nobody else gets to overwrite. And for nice plots on the screen at the push of a button. The third button was the obvious volunteer: it used to force a full refresh, which the firmware now does on its own whenever it's needed.
+
+Each reading takes 8 bytes: the time, the temperature to a tenth of a degree, the humidity to half a percent, the battery voltage to 10 mV, and two flags, one for USB power and one for an empty battery. 2,048 of them fill 16 KB, a little over seven days, and then the oldest make room. "Everything else worth logging" turned out to be a short list. The charging line is left out on purpose: it's the one that said "charging" from inside a drawer, and it doesn't get a second chance.
+
+I had asked for it to be done carefully, and for once that word was taken literally. Every part of the FRAM now has its address in one file, and the build stops if two of them overlap. The bring-up firmware moved its data into the frame area, which the clock redraws anyway. A new reading is written before the header that counts it, and the header is kept in two copies, so pulling the plug at the worst possible moment costs at most the newest reading. Setting the clock moves the whole log along with it, so no reading ends up in the future.
+
+Before going anywhere near the board, the AI tested all of that on my computer against a pretend FRAM: wrapping past 2,048 entries, a power cut between the two writes, a header torn off after 9 bytes, clock corrections in both directions. Then it filled the real log with a made-up week, clicked through the graphs from the console, and moved the clock back an hour and forward again. The log followed, and came back exactly.
+
+The graphs show the temperature, the humidity or the battery over the last 24 hours or the last 7 days. One button switches the period, the other the reading, and on the battery graph the time on USB power is shaded. Each graph gets a full refresh, about 1.75 s, so the lines come out crisp, and after 30 seconds the clock goes back to its face.
+
+![Four graph screens: the temperature over 24 hours and over 7 days, the humidity over 7 days, and the battery over 24 hours with a shaded stretch on USB power](../../assets/solar-e-ink-build/graphs.png "The graphs, drawn by the firmware's own code from the made-up week the AI used for testing. The real week started on Sunday evening and will be complete next Sunday. Rome wasn't logged in a day.")
+
+My only complaint was the layout. I asked for the plots to use the whole display, and the AI obliged by writing the scale numbers inside the plot, on little white boxes, right on top of the curve. Technically, that is the whole display. I asked for clean plots, and the numbers moved back out, into a column only as wide as the widest of them, with the plot running from there to the edge of the screen.
+
+The cost, by the AI's estimate, is 1 to 2 ms on a wake that already lasts about 1.85 s. That's an estimate, not a measurement, so it goes on the list.
+
 ## The Good
 
 Bring-up. Writing a test for every block of a new board, plus all the tooling around it, is exactly the kind of work that eats my evenings. It took the AI hours, and the tests were good ones.
@@ -258,6 +278,8 @@ Asking before building. It found out that two of my three gateways couldn't read
 
 Controls, this time. Asked whether its change had greyed the screen, it put the previous firmware back to find out, and a card over half the screen ruled out the light.
 
+Taking "carefully" seriously. Asked for a log that survives anything, it pulled the plug on a pretend FRAM at the worst possible moments before it touched the real one.
+
 ## The Bad
 
 It concluded too early. The solar test had no control, and the voltage trend couldn't show what it claimed to show. Both times it was confident, and both times my meter said otherwise.
@@ -272,6 +294,8 @@ It guessed before it read. The answer to the grey was in my old board's firmware
 
 It left a known flaw in place. That the settings wound the clock back was in its own notes, and it stayed there until it happened to me.
 
+Its taste needs supervision. Asked to make the plots use the whole display, it wrote the scale on top of the curve.
+
 And it still needs a human in the loop for anything physical. I held the probe, read the meter, looked at the grey pixels, took the clock out into the cold and ran the printer. I was, in effect, the peripheral.
 
 ## What's Left
@@ -281,6 +305,8 @@ A next board revision already has [a list](https://github.com/dantudose/Solar-E-
 Some things simply haven't been measured yet: the energy of one wake, the current in ship mode, how long a charge lasts in the dark, and what the panel delivers behind a window in winter. And the menus have a limit I haven't fixed: on battery, the wake timer's datasheet says it cuts the power 60 seconds after a button press, whatever the firmware happens to be doing.
 
 The 28 °C threshold is a guess from one sunny day. The display controller has its own temperature sensor, which in the sun is probably the better judge.
+
+The graphs have only drawn a made-up week so far; the first real one is due next Sunday. And what the log costs per wake is still an estimate.
 
 Home Assistant hasn't seen the clock yet. When it has, the broadcast could be encrypted: BTHome supports it, with a key that Home Assistant is given once.
 
@@ -301,13 +327,14 @@ As before, the accounting comes last. These figures cover the work after the fir
 | 13 Dec | English interface, phone setup over Bluetooth, the setup page, ship mode | 54 min | 152 | 233 k | 1.67 M | 115 M |
 | 13 Dec | The Home Assistant broadcast, its switch and its sign; two updates to this article | 59 min | 172 | 203 k | 0.40 M | 66 M |
 | 13 Dec | Full refreshes for the menus, the grey in the sun; an update and this rewrite of the article | 50 min | 155 | 193 k | 0.48 M | 38 M |
+| 13 Dec | A week of readings in the FRAM, the graphs; this update | 33 min | 103 | 171 k | 0.47 M | 25 M |
 | Other | Pictures for the first article, one question | 21 min | 50 | 104 k | 0.83 M | 15 M |
-| **Total** | | **1,017 min (16.9 h)** | **2,704** | **4.57 M** | **17.54 M** | **1,228 M** |
+| **Total** | | **1,050 min (17.5 h)** | **2,807** | **4.74 M** | **18.01 M** | **1,253 M** |
 
-The work in November ran mostly on Claude Opus 5.5, and the work in December on Fable 5.2, except everything from the phone setup on, which ran on Opus 5.5 again. Helper agents made 339 of the requests. The conversation got so long that it had to be summarized eight times to fit.
+The work in November ran mostly on Claude Opus 5.5, and the work in December on Fable 5.2, except everything from the phone setup on, which ran on Opus 5.5 again. Helper agents made 339 of the requests. The conversation got so long that it had to be summarized eleven times to fit.
 
-Together with the first article, the whole project comes to 3,548 model requests, 6.53 million generated tokens and 24.6 hours of AI working time. In that time it made about 490 calls into Fusion, built the firmware 70 times and flashed the board 68 times.
+Together with the first article, the whole project comes to 3,651 model requests, 6.70 million generated tokens and 25.2 hours of AI working time. In that time it made about 490 calls into Fusion, built the firmware 78 times and flashed the board 73 times.
 
-So how many American pesos is that? At Anthropic's published API prices, the work in this article comes to about 577: 328 on Fable 5.2 and 249 on Opus 5.5. Add the 245 the first article ate, and the whole project comes to about $820.
+So how many American pesos is that? At Anthropic's published API prices, the work in this article comes to about 589: 328 on Fable 5.2 and 261 on Opus 5.5. Add the 245 the first article ate, and the whole project comes to about $830.
 
-Most of that isn't the writing. The generated tokens cost 137 of the 577. Re-reading the ever-growing conversation from the cache cost 246, and putting it into the cache another 195. Turns out a long memory doesn't come cheap.
+Most of that isn't the writing. The generated tokens cost 140 of the 589. Re-reading the ever-growing conversation from the cache cost 250, and putting it into the cache another 199. Turns out a long memory doesn't come cheap.
