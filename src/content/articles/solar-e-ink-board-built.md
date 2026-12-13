@@ -300,12 +300,14 @@ As before, the accounting comes last. These figures cover the work after the fir
 | 12 and 13 Dec | This article, its pictures and renders, the GitHub repository, the project page | 67 min | 220 | 345 k | 1.00 M | 105 M |
 | 13 Dec | English interface, phone setup over Bluetooth, the setup page, ship mode | 54 min | 152 | 233 k | 1.67 M | 115 M |
 | 13 Dec | The Home Assistant broadcast, its switch and its sign; two updates to this article | 59 min | 172 | 203 k | 0.40 M | 66 M |
-| 13 Dec | Full refreshes for the menus, the grey in the sun; an update and this rewrite of the article | 46 min | 139 | 176 k | 0.33 M | 34 M |
+| 13 Dec | Full refreshes for the menus, the grey in the sun; an update and this rewrite of the article | 50 min | 155 | 193 k | 0.48 M | 38 M |
 | Other | Pictures for the first article, one question | 21 min | 50 | 104 k | 0.83 M | 15 M |
-| **Total** | | **1,013 min (16.9 h)** | **2,688** | **4.55 M** | **17.39 M** | **1,224 M** |
+| **Total** | | **1,017 min (16.9 h)** | **2,704** | **4.57 M** | **17.54 M** | **1,228 M** |
 
 The work in November ran mostly on Claude Opus 5.5, and the work in December on Fable 5.2, except everything from the phone setup on, which ran on Opus 5.5 again. Helper agents made 339 of the requests. The conversation got so long that it had to be summarized eight times to fit.
 
-Together with the first article, the whole project comes to 3,532 model requests, 6.51 million generated tokens and 24.6 hours of AI working time. In that time it made about 490 calls into Fusion, built the firmware 70 times and flashed the board 68 times.
+Together with the first article, the whole project comes to 3,548 model requests, 6.53 million generated tokens and 24.6 hours of AI working time. In that time it made about 490 calls into Fusion, built the firmware 70 times and flashed the board 68 times.
 
-I haven't converted any of this into dollars, or into real American pesos for that matter: it ran on two different models.
+So how many American pesos is that? At Anthropic's published API prices, the work in this article comes to about 577: 328 on Fable 5.2 and 249 on Opus 5.5. Add the 245 the first article ate, and the whole project comes to about $820.
+
+Most of that isn't the writing. The generated tokens cost 137 of the 577. Re-reading the ever-growing conversation from the cache cost 246, and putting it into the cache another 195. Turns out a long memory doesn't come cheap.
