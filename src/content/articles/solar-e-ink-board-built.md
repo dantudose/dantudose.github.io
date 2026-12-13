@@ -13,7 +13,7 @@ A month ago I [asked an AI to design a solar e-ink board](/articles/solar-e-ink-
 
 This is the second half. The board was routed again, manufactured and assembled. It was tested block by block, got its firmware and a case, and it now stands on my desk and shows the time.
 
-The AI was Claude again, in Claude Code. It worked for another 16 hours, spread over seven days, and I typed about 200 prompts.
+The AI was Claude again, in Claude Code. It worked for another 17 hours, spread over seven days, and I typed about 220 prompts.
 
 Here is the short version. It is a real, working device: it wakes once a minute, redraws only the pixels that changed, and draws 3 µA in between. The AI brought up every block of the board in a single day, and it found and fixed things I would not have looked for. It was also plainly wrong several times. It "proved" solar charging with a signal that means nothing. It designed a case that could not be assembled. It removed a part I had asked for. And it shipped a bug that its own tests could not see.
 
@@ -141,6 +141,22 @@ Then it tried to make that faster, and changed two settings at once. The greying
 
 The settled sequence takes 1.5 s, almost as long as a full refresh. So the partial refresh saves no energy. What it buys is a screen that no longer flashes: an afternoon of work, for the privilege of not being blinked at.
 
+### Grey in the sun
+
+Then the sun came out. A few minutes after a full refresh, the whole background had gone grey and speckled, and it got worse every minute. Only the pixels that had just changed were still white.
+
+![The clock showing 12:20 in direct sunlight. The background is grey and speckled; a white bar runs through the 2, and the inside of the 0 is lighter.](../../assets/solar-e-ink-build/grey-in-the-sun.jpg "12:20 on a sunny Sunday, eight minutes after the last full refresh. The white bar inside the 2 is where the 1 of 12:19 was.")
+
+The AI had changed the firmware that morning, so I asked whether it had broken the discharge. It said it had not touched it, and this time it did not stop at saying so. It offered two controls, and I picked yesterday's firmware. It went back on the clock and greyed just the same. A card over half the screen kept the light off one half, and both halves greyed, so it was not the light either. That left the heat. The sensor inside the case read 30 °C, the warmest the clock had been, and most of the earlier testing had been done at night.
+
+To find which part of the minute update adds the grey, it ran the discharge step twenty times in a row, then twenty-six complete updates in a row, and asked me to look after each. Neither added any. Its next suspect was the fast full refresh, which tells the panel it is 110 °C so that it finishes sooner.
+
+That is when I mentioned that my old ESP32 board, with the same panel, never greys. It read the old firmware and found the answer there: the old board redraws the whole screen with that same fast refresh every minute. The clock redraws only the pixels that change and leaves the rest alone for half an hour. At night they stay put. In the sun they drift.
+
+So at 28 °C and above, measured inside the case, every minute is a full refresh again, as on the old board. Below that, the updates stay partial. The flash I spent an afternoon getting rid of is back, but only on warm days.
+
+The menus got a smaller fix of the same kind. Opening the details page, setup or the settings now starts with a full refresh, because the QR code was coming out on top of a ghost of the clock face.
+
 ### Half a second of nothing
 
 Each wake had 0.48 s in it before the firmware even started. The AI's first explanation was that the bootloader waits for the 32 kHz crystal to settle. It patched one byte of the bootloader to skip that wait, and nothing changed, except the bootloader.
@@ -240,6 +256,8 @@ Testing what I could not see. The Bluetooth path was proven with a stand-in for 
 
 Asking before building. It found out that two of my three gateways could not read the clock before it wrote a line of the broadcast.
 
+Controls, this time. Asked whether its change had greyed the screen, it put the previous firmware back to find out, and a card over half the screen ruled out the light.
+
 ## Where it fell short
 
 It concluded too early. The solar test had no control, and the voltage trend could not show what it claimed to show. Both times it was confident, and both times my meter said otherwise.
@@ -249,6 +267,8 @@ It designed the case for the model, not for my hands. Every clearance in revisio
 It removed a part I had asked for. The clock was meant to have a small backup capacitor. When the clock moved to the battery supply, the capacitor went away as a side effect, and I found out almost three weeks later, with the boards on my desk. They lose the time whenever the battery is disconnected.
 
 It tested where it was comfortable. The settings page was verified on USB, with simulated button presses. The first real use was on battery.
+
+It guessed before it read. The answer to the grey was in my old board's firmware all along, and it only looked there after my hint.
 
 It left a known flaw in place. That the settings wound the clock back was in its own notes, and it stayed there until it happened to me.
 
@@ -260,13 +280,15 @@ A next board revision already has [a list](https://github.com/dantudose/Solar-E-
 
 Some things are simply not measured yet: the energy of one wake, the current in ship mode, how long a charge lasts in the dark, and what the panel delivers behind a window in winter. And the menus have a limit I have not fixed: on battery, the wake timer's datasheet says it cuts the power 60 seconds after a button press, whatever the firmware is doing.
 
+The 28 °C threshold is a guess from one sunny day. The display controller has its own temperature sensor, which in the sun is probably the better judge.
+
 Home Assistant has not seen the clock yet. When it has, the broadcast could be encrypted: BTHome supports it, with a key that Home Assistant is given once.
 
 Still, there is a clock on my desk. I did not draw its schematic, place its parts or write its firmware. I did have to check all three.
 
 ## The numbers
 
-As before, the accounting comes last. These figures cover the work after the first article, from 14 November to 13 December, and were counted the same way. They include writing this article and its two updates, which the AI also drafted.
+As before, the accounting comes last. These figures cover the work after the first article, from 14 November to 13 December, and were counted the same way. They include writing this article and its three updates, which the AI also drafted.
 
 | Day | What happened | AI working time | Model requests | Generated tokens | New input tokens | Cached re-reads |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -278,11 +300,12 @@ As before, the accounting comes last. These figures cover the work after the fir
 | 12 and 13 Dec | This article, its pictures and renders, the GitHub repository, the project page | 67 min | 220 | 345 k | 1.00 M | 105 M |
 | 13 Dec | English interface, phone setup over Bluetooth, the setup page, ship mode | 54 min | 152 | 233 k | 1.67 M | 115 M |
 | 13 Dec | The Home Assistant broadcast, its switch and its sign; two updates to this article | 59 min | 172 | 203 k | 0.40 M | 66 M |
+| 13 Dec | Full refreshes for the menus, the grey in the sun; this update | 39 min | 114 | 133 k | 0.25 M | 27 M |
 | Other | Pictures for the first article, one question | 21 min | 50 | 104 k | 0.83 M | 15 M |
-| **Total** | | **967 min (16.1 h)** | **2,549** | **4.37 M** | **17.06 M** | **1,190 M** |
+| **Total** | | **1,006 min (16.8 h)** | **2,663** | **4.50 M** | **17.31 M** | **1,217 M** |
 
-The work in November ran mostly on Claude Opus 5.5, and the work in December on Fable 5.2, except the phone setup, ship mode and Home Assistant, which ran on Opus 5.5 again. Helper agents made 339 of the requests. The conversation was summarized seven times to fit.
+The work in November ran mostly on Claude Opus 5.5, and the work in December on Fable 5.2, except everything from the phone setup on, which ran on Opus 5.5 again. Helper agents made 339 of the requests. The conversation was summarized eight times to fit.
 
-Together with the first article, the whole project comes to 3,393 model requests, 6.33 million generated tokens and 23.8 hours of AI working time. In that time it made about 490 calls into Fusion, built the firmware 66 times and flashed the board 60 times.
+Together with the first article, the whole project comes to 3,507 model requests, 6.46 million generated tokens and 24.5 hours of AI working time. In that time it made about 490 calls into Fusion, built the firmware 70 times and flashed the board 68 times.
 
 I have not converted this part into dollars: it ran on two different models.
