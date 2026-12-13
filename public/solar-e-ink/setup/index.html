@@ -44,6 +44,9 @@
   #result { min-height: 1.5em; font-weight: 600; }
   #result.good { color: var(--good); }
   #result.bad { color: var(--bad); }
+  .check { display: flex; gap: 0.6rem; align-items: flex-start; color: var(--ink); font-size: 1rem; margin: 1rem 0 0; cursor: pointer; }
+  .check input { width: auto; margin: 0.25rem 0 0; accent-color: var(--accent); }
+  .check + .muted { margin: 0.3rem 0 0 1.7rem; }
   .warn { border-color: var(--accent); }
   [hidden] { display: none !important; }
   a { color: var(--accent); }
@@ -76,6 +79,8 @@
         <div><label for="clockLang" data-t="clockLang"></label>
           <select id="clockLang"><option value="0">Română</option><option value="1">English</option></select></div>
       </div>
+      <label class="check"><input type="checkbox" id="bthome"><span data-t="bthome"></span></label>
+      <p class="muted" data-t="bthomeNote"></p>
       <button id="connect" data-t="connect"></button>
       <p id="result" role="status"></p>
     </div>
@@ -93,12 +98,14 @@ const RULE = { EU: 0, NONE: 1, US: 2 };
 const TEXT = {
   en: {
     title: 'Set up your clock',
-    intro: 'This page sends this phone\'s time, time zone and language to the Solar E-Ink clock over Bluetooth. Nothing is sent anywhere else.',
+    intro: 'This page sends this phone\'s time, time zone and language, and the choices below, to the Solar E-Ink clock over Bluetooth. Nothing is sent anywhere else.',
     noBt: 'This browser cannot talk to Bluetooth devices.',
     ios: 'On iPhone and iPad, no browser can. Install the free <a href="https://apps.apple.com/app/id1492822055">Bluefy</a> browser and open this page in it.',
     manual: 'Or set the clock by hand: on its setup screen, press the button under "Manual".',
     time: 'Time', zone: 'Time zone', summer: 'Summer time',
     code: 'Code on the clock', clockLang: 'Language on the clock',
+    bthome: 'Send temperature, humidity and battery to Home Assistant',
+    bthomeNote: 'Every minute, as a Bluetooth broadcast (BTHome) that is not encrypted: anyone nearby can read it. Off unless you switch it on; you can also change it in the clock\'s settings.',
     connect: 'Connect and set the clock',
     help: 'Not listed when you tap Connect? Press any button on the clock to open its setup screen, then try again. The clock listens for about a minute when it runs on its battery, and for three minutes on USB.',
     eu: 'EU rules', us: 'US rules', none: 'none',
@@ -115,12 +122,14 @@ const TEXT = {
   },
   ro: {
     title: 'Setează ceasul',
-    intro: 'Pagina trimite ora, fusul orar și limba acestui telefon către ceasul Solar E-Ink, prin Bluetooth. Nu trimite nimic altundeva.',
+    intro: 'Pagina trimite ora, fusul orar și limba acestui telefon, împreună cu alegerile de mai jos, către ceasul Solar E-Ink, prin Bluetooth. Nu trimite nimic altundeva.',
     noBt: 'Acest browser nu poate comunica prin Bluetooth.',
     ios: 'Pe iPhone și iPad niciun browser nu poate. Instalați browserul gratuit <a href="https://apps.apple.com/app/id1492822055">Bluefy</a> și deschideți pagina în el.',
     manual: 'Sau setați ceasul de mână: pe ecranul de setare, apăsați butonul de sub „Manual”.',
     time: 'Ora', zone: 'Fus orar', summer: 'Ora de vară',
     code: 'Codul de pe ceas', clockLang: 'Limba ceasului',
+    bthome: 'Trimite temperatura, umiditatea și bateria către Home Assistant',
+    bthomeNote: 'În fiecare minut, ca transmisie Bluetooth (BTHome) necriptată: oricine e în apropiere o poate citi. Oprită până o porniți; se poate schimba și din setările ceasului.',
     connect: 'Conectare și setare',
     help: 'Ceasul nu apare în listă? Apăsați orice buton al ceasului ca să deschideți ecranul de setare, apoi încercați din nou. Pe baterie ceasul ascultă cam un minut, pe USB trei minute.',
     eu: 'regulile UE', us: 'regulile SUA', none: 'nu are',
@@ -165,6 +174,12 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const params = location.hash.replace('#', '').split('-');
 const clockName = /^[0-9A-F]{4}$/i.test(params[0] || '') ? params[0].toUpperCase() : null;
 if (/^\d{4}$/.test(params[1] || '')) $('code').value = params[1];
+// The clock puts its broadcast switch in the address (the last part). Without it (an address typed by
+// hand, or an older clock) the page sends the switch only if it is changed here.
+const bthomeKnown = /^[01]$/.test(params[2] || '');
+$('bthome').checked = params[2] === '1';
+let bthomeTouched = false;
+$('bthome').addEventListener('change', () => { bthomeTouched = true; });
 
 let lang = (navigator.language || 'en').toLowerCase().startsWith('ro') ? 'ro' : 'en';
 const zone = detectZone(ms => -new Date(ms).getTimezoneOffset(), new Date().getFullYear());
@@ -212,13 +227,15 @@ async function setClock() {
     const status = await service.getCharacteristic(STATUS);
     await sleep(1000 - Date.now() % 1000);       // the clock counts whole seconds: send on one
     const utc = Math.round(Date.now() / 1000);
-    const b = new DataView(new ArrayBuffer(10));
-    b.setUint8(0, 1);                            // format
+    const withBthome = bthomeKnown || bthomeTouched;
+    const b = new DataView(new ArrayBuffer(withBthome ? 11 : 10));
+    b.setUint8(0, withBthome ? 2 : 1);           // format: 2 adds the broadcast switch
     b.setUint8(1, parseInt($('clockLang').value, 10));
     b.setUint16(2, code, true);
     b.setUint32(4, utc, true);
     b.setInt8(8, zone.offsetMin / 60);
     b.setUint8(9, zone.rule);
+    if (withBthome) b.setUint8(10, $('bthome').checked ? 1 : 0);
     await setup.writeValueWithResponse(b.buffer);
     wrote = true;
     const answer = (await status.readValue()).getUint8(0);
