@@ -1,0 +1,615 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Solar E-Ink data</title>
+<!--
+  Data page for the Solar E-Ink clock (https://github.com/dantudose/Solar-E-Ink-nRF54). Over Web Serial
+  (Chrome or Edge on a computer) it sends the clock's console command D, which answers with its archive
+  of hours and its five-minute history (records.js decodes them; the layout is described at data_console
+  in Software/clock/src/main.c). The page draws the graphs and saves the data as CSV files. Nothing is
+  sent anywhere: a copy is kept in this browser (IndexedDB), per clock, so the next read asks only for
+  what is newer. The clock's DTR / RTS lines are left released, so reading does not reset it.
+-->
+<style>
+  :root { color-scheme: light dark; --bg: #f6f4ee; --surface: #fcfbf8; --ink: #18181b; --muted: #6c6b70;
+          --rule: #dcd8ce; --accent: #c2410c; --good: #15803d; --bad: #b91c1c; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0e0f11; --surface: #16171a; --ink: #eceae4; --muted: #8b8a84; --rule: #2a2b30;
+            --accent: #ff7a45; --good: #4ade80; --bad: #f87171; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 17px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  main { max-width: 48rem; margin: 0 auto; padding: 1.5rem 1.25rem 3rem; }
+  header { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
+  h1 { font-size: 1.6rem; font-weight: 600; margin: 0 0 0.25rem; letter-spacing: -0.01em; }
+  .lang a { color: var(--muted); text-decoration: none; margin-left: 0.6rem; font-size: 0.9rem; }
+  .lang a[aria-current="true"] { color: var(--ink); font-weight: 600; }
+  p { margin: 0.6rem 0; }
+  .muted { color: var(--muted); font-size: 0.92rem; }
+  .card { background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; padding: 1rem 1.1rem; margin: 1.1rem 0; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 0.35rem 1rem; margin: 0; }
+  dt { color: var(--muted); }
+  dd { margin: 0; font-variant-numeric: tabular-nums; }
+  select { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--rule); border-radius: 6px; padding: 0.1rem 0.3rem; }
+  button { font: inherit; font-weight: 600; width: 100%; margin-top: 1.1rem; padding: 0.85rem; border: 0;
+           border-radius: 10px; background: var(--accent); color: #fff; cursor: pointer; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  progress { width: 100%; height: 0.5rem; margin-top: 0.9rem; accent-color: var(--accent); }
+  #result { min-height: 1.5em; font-weight: 600; }
+  #result.good { color: var(--good); }
+  #result.bad { color: var(--bad); }
+  .warn { border-color: var(--accent); }
+  .links a { display: inline-block; margin: 0.3rem 1.2rem 0 0; color: var(--accent); font-size: 0.92rem; }
+  details { margin-top: 1rem; }
+  summary { color: var(--muted); font-size: 0.92rem; cursor: pointer; }
+  pre { font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; word-break: break-all;
+        max-height: 16rem; overflow: auto; background: var(--bg); border: 1px solid var(--rule); border-radius: 8px;
+        padding: 0.6rem 0.7rem; margin: 0.5rem 0 0; }
+  .seg { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0 0 0.6rem; }
+  .seg button, .nav button { width: auto; margin: 0; padding: 0.3rem 0.75rem; font-weight: 500; font-size: 0.92rem;
+        background: transparent; color: var(--ink); border: 1px solid var(--rule); border-radius: 999px; }
+  .seg button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .nav { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin: 0.4rem 0; }
+  #range { font-size: 0.92rem; font-variant-numeric: tabular-nums; text-align: center; }
+  canvas { display: block; width: 100%; touch-action: pan-y; }
+  #readout { min-height: 1.5em; font-variant-numeric: tabular-nums; }
+  [hidden] { display: none !important; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1 data-t="title"></h1>
+    <nav class="lang"><a href="#" data-lang="ro">RO</a><a href="#" data-lang="en">EN</a></nav>
+  </header>
+  <p class="muted" data-t="intro"></p>
+
+  <div class="card warn" id="noserial" hidden>
+    <p data-t="noSerial"></p>
+  </div>
+
+  <div class="card">
+    <dl>
+      <dt data-t="clock"></dt><dd id="clock">–</dd>
+      <dt data-t="kept"></dt><dd id="kept">–</dd>
+    </dl>
+    <p class="muted" data-t="steps"></p>
+    <button id="read" data-t="read"></button>
+    <progress id="bar" max="100" value="0" hidden></progress>
+    <p id="result" role="status"></p>
+    <div class="links"><a href="#" id="again" data-t="again" hidden></a><a href="#" id="forget" data-t="forget" hidden></a></div>
+    <details>
+      <summary data-t="log"></summary>
+      <pre id="log"></pre>
+    </details>
+  </div>
+
+  <div class="card" id="view" hidden>
+    <div class="seg" id="kinds">
+      <button data-kind="temp" data-t="temp"></button><button data-kind="rh" data-t="rh"></button><button data-kind="v" data-t="battery"></button>
+    </div>
+    <div class="seg" id="spans">
+      <button data-span="day" data-t="day"></button><button data-span="week" data-t="week"></button><button data-span="month" data-t="month"></button><button data-span="year" data-t="year"></button><button data-span="all" data-t="all"></button>
+    </div>
+    <div class="nav">
+      <button id="earlier" data-t="earlier"></button><span id="range"></span><button id="later" data-t="later"></button>
+    </div>
+    <canvas id="chart"></canvas>
+    <p class="muted" id="readout"></p>
+    <p class="muted" data-t="key"></p>
+    <div class="links"><a href="#" id="hoursCsv" data-t="hoursCsv"></a><a href="#" id="entriesCsv" data-t="entriesCsv"></a></div>
+  </div>
+  <p class="muted" data-t="help"></p>
+  <p class="muted"><a href="../update/" data-t="toUpdate"></a></p>
+</main>
+<script type="module">
+import { parseLine, hoursCsv, entriesCsv } from './records.js';
+
+const USB_ID = { usbVendorId: 0x10c4, usbProductId: 0xea60 };    // CP2102N
+const HOUR = 3600, DAY = 86400;
+const SPANS = { day: DAY, week: 7 * DAY, month: 30 * DAY, year: 365 * DAY, all: 0 };
+const ASK_TRIES = 8, ASK_WAIT_MS = 2500;     // the clock answers at once, or after a restart (about 2 s)
+const LINE_WAIT_MS = 8000;
+
+const TEXT = {
+  en: {
+    title: 'Your clock\'s data',
+    intro: 'This page reads what a Solar E-Ink clock has kept: the average, lowest and highest temperature and humidity of every hour, years of them, and the last week of five-minute readings. It talks to the clock over a USB-C cable, draws the graphs and saves the data as spreadsheet files. Nothing is sent anywhere: a copy stays in this browser, so the next read only fetches what is new.',
+    noSerial: 'This browser cannot talk to USB devices. Open this page in Chrome or Edge on a computer (Windows, macOS or Linux).',
+    clock: 'Clock', kept: 'In this browser',
+    steps: 'Connect the clock with a USB-C cable that carries data and close any other program that uses its port, the update page included. Then press the button and choose the clock (CP2102N USB to UART) in the list.',
+    read: 'Read the clock', again: 'Read everything again', forget: 'Delete the copy in this browser',
+    log: 'Messages from the clock',
+    help: 'The clock is not in the list? Try another cable: some only charge. On Windows, install the Silicon Labs CP210x driver if Windows did not. Reading changes nothing on the clock.',
+    none: 'nothing yet',
+    keptLine: ([h, from, to, e]) => `${h} hours (${from} to ${to}) and ${e} five-minute readings`,
+    clockLine: ([id, v]) => `${id}, firmware ${v}`,
+    picking: 'Choose the clock in the list…',
+    busy: 'The clock\'s port is in use by another program. Close that program and try again.',
+    asking: 'Asking the clock…',
+    noAnswer: 'The clock did not answer. Reading needs firmware 1.4.0 or newer: install it on the update page, then try again.',
+    reading: ([got, total]) => `Reading… ${got} of ${total}`,
+    done: ([h, e]) => `Done: ${h} new hours and ${e} new five-minute readings.`,
+    nothingNew: 'Done: nothing new since the last read.',
+    damaged: n => `${n} of the lines were damaged on the way, so this read was not kept. Press the button to read again.`,
+    forgotten: 'The copy in this browser is deleted.',
+    lost: 'The connection was lost. Plug the clock back in and press the button again.',
+    notChosen: 'No clock chosen.',
+    failed: m => `Something went wrong: ${m}. Press the button to try again.`,
+    temp: 'Temperature', rh: 'Humidity', battery: 'Battery',
+    day: '24 hours', week: '7 days', month: '30 days', year: '12 months', all: 'All',
+    earlier: '‹ Earlier', later: 'Later ›',
+    noData: 'No data in this range.',
+    key: 'The line is the average; the band runs from the lowest reading to the highest. The strip under the graph marks the time on USB power.',
+    hoursCsv: 'Hourly averages (CSV)', entriesCsv: 'Five-minute readings (CSV)',
+    usb: 'USB',
+    toUpdate: 'Update the clock\'s firmware',
+  },
+  ro: {
+    title: 'Datele ceasului',
+    intro: 'Această pagină citește ce a păstrat un ceas Solar E-Ink: media, minimul și maximul temperaturii și umidității pentru fiecare oră, ani întregi, și citirile la cinci minute din ultima săptămână. Comunică cu ceasul printr-un cablu USB-C, desenează graficele și salvează datele ca fișiere pentru foi de calcul. Nu trimite nimic nicăieri: o copie rămâne în acest browser, așa că la următoarea citire aduce doar ce e nou.',
+    noSerial: 'Acest browser nu poate comunica cu dispozitive USB. Deschideți pagina în Chrome sau Edge, pe un calculator (Windows, macOS sau Linux).',
+    clock: 'Ceas', kept: 'În acest browser',
+    steps: 'Conectați ceasul cu un cablu USB-C de date și închideți orice alt program care îi folosește portul, inclusiv pagina de actualizare. Apoi apăsați butonul și alegeți ceasul (CP2102N USB to UART) din listă.',
+    read: 'Citește ceasul', again: 'Citește din nou totul', forget: 'Șterge copia din acest browser',
+    log: 'Mesajele ceasului',
+    help: 'Ceasul nu apare în listă? Încercați alt cablu: unele doar încarcă. Pe Windows, instalați driverul Silicon Labs CP210x dacă Windows nu l-a instalat. Citirea nu schimbă nimic pe ceas.',
+    none: 'nimic încă',
+    keptLine: ([h, from, to, e]) => `${h} ore (${from} – ${to}) și ${e} citiri la cinci minute`,
+    clockLine: ([id, v]) => `${id}, firmware ${v}`,
+    picking: 'Alegeți ceasul din listă…',
+    busy: 'Portul ceasului este folosit de alt program. Închideți acel program și încercați din nou.',
+    asking: 'Întreb ceasul…',
+    noAnswer: 'Ceasul nu a răspuns. Citirea are nevoie de firmware 1.4.0 sau mai nou: instalați-l din pagina de actualizare, apoi încercați din nou.',
+    reading: ([got, total]) => `Citesc… ${got} din ${total}`,
+    done: ([h, e]) => `Gata: ${h} ore noi și ${e} citiri noi la cinci minute.`,
+    nothingNew: 'Gata: nimic nou de la ultima citire.',
+    damaged: n => `${n} dintre linii s-au deteriorat pe drum, așa că această citire nu a fost păstrată. Apăsați butonul ca să citiți din nou.`,
+    forgotten: 'Copia din acest browser a fost ștearsă.',
+    lost: 'Conexiunea s-a întrerupt. Conectați ceasul din nou și apăsați iar butonul.',
+    notChosen: 'Nu a fost ales niciun ceas.',
+    failed: m => `Ceva nu a mers: ${m}. Apăsați butonul ca să încercați din nou.`,
+    temp: 'Temperatură', rh: 'Umiditate', battery: 'Baterie',
+    day: '24 de ore', week: '7 zile', month: '30 de zile', year: '12 luni', all: 'Tot',
+    earlier: '‹ Mai devreme', later: 'Mai târziu ›',
+    noData: 'Nu sunt date în acest interval.',
+    key: 'Linia este media; banda merge de la cea mai mică citire la cea mai mare. Banda de sub grafic arată timpul pe alimentare USB.',
+    hoursCsv: 'Medii orare (CSV)', entriesCsv: 'Citiri la cinci minute (CSV)',
+    usb: 'USB',
+    toUpdate: 'Actualizați firmware-ul ceasului',
+  }
+};
+
+const $ = id => document.getElementById(id);
+let lang = (navigator.language || 'en').toLowerCase().startsWith('ro') ? 'ro' : 'en';
+let lastSay = null, busy = false, lastPort = null;
+let data = null;                       // { id, version, read, hours: [...], entries: [...] }, oldest first
+let kind = 'temp', span = 'week', viewEnd = 0, bins = [], cursor = -1;
+
+const locale = () => lang === 'ro' ? 'ro-RO' : 'en-GB';
+const fmt = (t, o) => new Date(t * 1000).toLocaleString(locale(), o);
+const dateText = t => fmt(t, { day: 'numeric', month: 'short', year: 'numeric' });
+
+function text(key, arg) {
+  const t = TEXT[lang][key];
+  return typeof t === 'function' ? t(arg) : t;
+}
+
+function say(key, arg, cls = '') {
+  lastSay = [key, arg, cls];
+  $('result').textContent = key ? text(key, arg) : '';
+  $('result').className = cls;
+}
+
+function log(line) {
+  const pre = $('log');
+  pre.textContent += line;
+  if (pre.textContent.length > 20000) pre.textContent = pre.textContent.slice(-15000);
+  pre.scrollTop = pre.scrollHeight;
+}
+
+function render() {
+  document.documentElement.lang = lang;
+  document.querySelectorAll('[data-t]').forEach(el => { el.textContent = TEXT[lang][el.dataset.t]; });
+  document.querySelectorAll('[data-lang]').forEach(a => a.setAttribute('aria-current', a.dataset.lang === lang));
+  const have = data && (data.hours.length || data.entries.length);
+  $('clock').textContent = data ? text('clockLine', [data.id, data.version]) : '–';
+  if (have) {
+    const ts = [data.hours[0], data.entries[0]].filter(Boolean).map(x => x.t);
+    const te = [data.hours.at(-1), data.entries.at(-1)].filter(Boolean).map(x => x.t);
+    $('kept').textContent = text('keptLine', [data.hours.length.toLocaleString(locale()), dateText(Math.min(...ts)),
+                                              dateText(Math.max(...te)), data.entries.length.toLocaleString(locale())]);
+  } else {
+    $('kept').textContent = text('none');
+  }
+  $('again').hidden = $('forget').hidden = !have;
+  $('view').hidden = !have;
+  document.querySelectorAll('[data-kind]').forEach(b => b.setAttribute('aria-pressed', b.dataset.kind === kind));
+  document.querySelectorAll('[data-span]').forEach(b => b.setAttribute('aria-pressed', b.dataset.span === span));
+  $('read').disabled = busy || !('serial' in navigator);
+  if (lastSay) say(...lastSay);
+  if (have) draw();
+}
+
+// ---- the copy kept in this browser (IndexedDB, one record per clock) ----
+
+function db() {
+  return new Promise((ok, fail) => {
+    const r = indexedDB.open('solar-e-ink', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('clocks', { keyPath: 'id' });
+    r.onsuccess = () => ok(r.result);
+    r.onerror = () => fail(r.error);
+  });
+}
+async function store(mode, fn) {
+  const d = await db();
+  return new Promise((ok, fail) => {
+    const tx = d.transaction('clocks', mode), r = fn(tx.objectStore('clocks'));
+    tx.oncomplete = () => ok(r && r.result);
+    tx.onerror = () => fail(tx.error);
+  });
+}
+const loadAll = () => store('readonly', s => s.getAll());
+const save = clock => store('readwrite', s => s.put(clock));
+const remove = id => store('readwrite', s => s.delete(id));
+
+// the newer record wins for the same time; the result is oldest first
+function merge(old, add) {
+  const m = new Map(old.map(x => [x.t, x]));
+  let added = 0;
+  for (const x of add) { if (!m.has(x.t)) added++; m.set(x.t, x); }
+  return [[...m.values()].sort((a, b) => a.t - b.t), added];
+}
+
+// ---- the serial port ----
+
+class Link {
+  constructor(port) { this.port = port; this.buf = new Uint8Array(0); this.wake = null; this.closed = false; }
+  async open() {
+    await this.port.open({ baudRate: 115200, bufferSize: 65536 });
+    try { await this.port.setSignals({ dataTerminalReady: false, requestToSend: false }); } catch (e) {}   // released: the clock runs
+    this.writer = this.port.writable.getWriter();
+    this.reader = this.port.readable.getReader();
+    this.loop = (async () => {
+      try {
+        for (;;) {
+          const { value, done } = await this.reader.read();
+          if (done) break;
+          const j = new Uint8Array(this.buf.length + value.length);
+          j.set(this.buf); j.set(value, this.buf.length); this.buf = j;
+          if (this.wake) this.wake();
+        }
+      } catch (e) { /* unplugged */ }
+      this.closed = true;
+      if (this.wake) this.wake();
+    })();
+  }
+  send(line) { return this.writer.write(new TextEncoder().encode(line + '\n')); }
+  drain() { const t = new TextDecoder().decode(this.buf); this.buf = new Uint8Array(0); return t; }
+  async readLine(deadline) {
+    for (;;) {
+      const i = this.buf.indexOf(10);
+      if (i >= 0) {
+        const line = new TextDecoder().decode(this.buf.slice(0, i)).replace(/\r$/, '');
+        this.buf = this.buf.slice(i + 1);
+        return line;
+      }
+      if (this.closed) throw new Error('lost');
+      const left = deadline - Date.now();
+      if (left <= 0) throw new Error('timeout');
+      await new Promise(r => { this.wake = r; setTimeout(r, Math.min(left, 250)); });
+      this.wake = null;
+    }
+  }
+  async close() {
+    try { await this.reader.cancel(); } catch (e) {}
+    try { await this.loop; } catch (e) {}
+    try { this.reader.releaseLock(); this.writer.releaseLock(); } catch (e) {}
+    try { await this.port.close(); } catch (e) {}
+  }
+}
+
+// Sends D<from> and collects the answer: { head, hours, entries, bad }. The first line it waits for is the
+// header (#D); other lines are the clock's own messages and go to the log.
+async function ask(link, from, progress) {
+  let head = null;
+  for (let i = 0; i < ASK_TRIES && !head; i++) {
+    const before = link.drain().replace(/\r/g, '');
+    if (before.trim()) log(before.endsWith('\n') ? before : before + '\n');
+    await link.send(`D${from}`);
+    const end = Date.now() + ASK_WAIT_MS;
+    try {
+      for (;;) {
+        const line = await link.readLine(end), r = parseLine(line);
+        if (r && r.kind === 'D' && r.from === from) { head = r; break; }
+        if (!r && line.trim()) log(line + '\n');
+      }
+    } catch (e) { if (link.closed) throw e; }
+  }
+  if (!head) return null;
+  const out = { head, hours: [], entries: [], bad: 0 }, total = head.hours + head.entries;
+  for (;;) {
+    const line = await link.readLine(Date.now() + LINE_WAIT_MS), r = parseLine(line);
+    if (!r) { if (line.trim()) log(line + '\n'); continue; }
+    if (r.kind === 'E') break;
+    if (!r.ok) out.bad++;
+    else (r.kind === 'A' ? out.hours : out.entries).push(...r.items);
+    if (progress) progress(out.hours.length + out.entries.length, total);
+  }
+  return out;
+}
+
+async function readClock(everything) {
+  busy = true; render();
+  let link = null;
+  try {
+    let port = lastPort;
+    if (!port) {
+      say('picking');
+      try { port = await navigator.serial.requestPort({ filters: [USB_ID] }); }
+      catch (e) { say('notChosen', null, 'bad'); return; }
+    }
+    link = new Link(port);
+    try { await link.open(); } catch (e) { lastPort = null; say('busy', null, 'bad'); return; }
+    lastPort = port;
+    say('asking');
+    // which clock is it? (a time far ahead: the header alone)
+    const who = await ask(link, 4294967295);
+    if (!who) { say('noAnswer', null, 'bad'); return; }
+    // only what is newer than the copy here, unless asked for everything (which still keeps what the
+    // clock no longer has, such as five-minute readings older than a week)
+    const mine = (await loadAll()).find(c => c.id === who.head.id);
+    const from = !everything && mine && mine.hours.length ? mine.hours.at(-1).t + HOUR : 0;
+    $('bar').hidden = false; $('bar').value = 0;
+    const got = await ask(link, from, (n, total) => {
+      $('bar').value = total ? 100 * n / total : 100;
+      say('reading', [n.toLocaleString(locale()), total.toLocaleString(locale())]);
+    });
+    if (!got) { say('noAnswer', null, 'bad'); return; }
+    if (got.bad) { say('damaged', got.bad, 'bad'); return; }
+    const [hours, newHours] = merge(mine ? mine.hours : [], got.hours);
+    const [entries, newEntries] = merge(mine ? mine.entries : [], got.entries);
+    data = { id: got.head.id, version: got.head.version, read: Date.now(), hours, entries };
+    await save(data);
+    viewEnd = 0;
+    say(newHours || newEntries ? 'done' : 'nothingNew', [newHours.toLocaleString(locale()), newEntries.toLocaleString(locale())], 'good');
+  } catch (e) {
+    if (link && link.closed) { lastPort = null; say('lost', null, 'bad'); }
+    else say('failed', e.message || String(e), 'bad');
+  } finally {
+    if (link) await link.close();
+    $('bar').hidden = true;
+    busy = false; render();
+  }
+}
+
+// ---- the graph ----
+
+const KINDS = {
+  temp: { avg: 'temp', lo: 'tempMin', hi: 'tempMax', unit: '°C', digits: 1 },
+  rh: { avg: 'rh', lo: 'rhMin', hi: 'rhMax', unit: '%', digits: 1 },
+  v: { avg: 'v', lo: 'v', hi: 'v', unit: 'V', digits: 2 },
+};
+
+function lowerBound(list, t) {
+  let lo = 0, hi = list.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (list[m].t < t) lo = m + 1; else hi = m; }
+  return lo;
+}
+
+function newest() { return Math.max(data.hours.length ? data.hours.at(-1).t + HOUR : 0, data.entries.length ? data.entries.at(-1).t : 0); }
+function oldest() { return Math.min(data.hours.length ? data.hours[0].t : Infinity, data.entries.length ? data.entries[0].t : Infinity); }
+
+// the range shown: [t0, t1)
+function range() {
+  const last = newest();
+  if (span === 'all') return [oldest(), last];
+  const t1 = viewEnd || last;
+  return [t1 - SPANS[span], t1];
+}
+
+// The bins of a range: local days when it is long (so the daily cycle does not alias into the band), else
+// equal slices of about a pixel. Within a bin the five-minute readings are used where there are any,
+// else the hours.
+function makeBins(t0, t1, width) {
+  const k = KINDS[kind], edges = [];
+  if (t1 - t0 > 90 * DAY) {
+    const d = new Date(t0 * 1000); d.setHours(0, 0, 0, 0);
+    for (; d.getTime() / 1000 < t1; d.setDate(d.getDate() + 1)) edges.push(Math.max(t0, d.getTime() / 1000));
+  } else {
+    const n = Math.max(1, Math.min(width, Math.round((t1 - t0) / 300)));
+    for (let i = 0; i < n; i++) edges.push(t0 + (t1 - t0) * i / n);
+  }
+  edges.push(t1);
+  const out = [];
+  for (let i = 0; i + 1 < edges.length; i++) {
+    const a = edges[i], b = edges[i + 1];
+    let lo = Infinity, hi = -Infinity, sum = 0, n = 0, usb = false;
+    for (let j = lowerBound(data.entries, a); j < data.entries.length && data.entries[j].t < b; j++) {
+      const e = data.entries[j], v = e[k.avg];
+      if (e.madeUp || v === null) continue;
+      lo = Math.min(lo, v); hi = Math.max(hi, v); sum += v; n++; usb ||= e.usb;
+    }
+    if (!n) {
+      for (let j = lowerBound(data.hours, a - HOUR + 1); j < data.hours.length && data.hours[j].t < b; j++) {
+        const h = data.hours[j], v = h[k.avg];
+        if (v === null || h.t + HOUR <= a) continue;
+        lo = Math.min(lo, h[k.lo] ?? v); hi = Math.max(hi, h[k.hi] ?? v); sum += v; n++; usb ||= h.usb;
+      }
+    }
+    if (n) out.push({ a, b, lo, hi, avg: sum / n, usb });
+  }
+  return out;
+}
+
+const STEPS = [['h', 1], ['h', 3], ['h', 6], ['h', 12], ['d', 1], ['d', 2], ['w', 1], ['m', 1], ['m', 2], ['m', 3], ['m', 6], ['y', 1]];
+const STEP_S = { h: HOUR, d: DAY, w: 7 * DAY, m: 30.4 * DAY, y: 365.25 * DAY };
+
+// time axis: the finest step whose labels are at least 70 px apart, on local hours, days, Mondays, months, years
+function timeTicks(t0, t1, pxPerS) {
+  const [u, n] = STEPS.find(([u, n]) => n * STEP_S[u] * pxPerS >= 70) || ['y', Math.ceil(70 / (STEP_S.y * pxPerS))];
+  const d = new Date(t0 * 1000), out = [];
+  d.setMinutes(0, 0, 0);
+  if (u !== 'h') d.setHours(0);
+  if (u === 'w') d.setDate(d.getDate() - (d.getDay() + 6) % 7);
+  if (u === 'm' || u === 'y') d.setDate(1);
+  if (u === 'y') d.setMonth(0);
+  const next = () => {           // days and months one at a time; ok() keeps every n-th
+    if (u === 'h') d.setHours(d.getHours() + n);
+    else if (u === 'd') d.setDate(d.getDate() + 1);
+    else if (u === 'w') d.setDate(d.getDate() + 7 * n);
+    else if (u === 'm') d.setMonth(d.getMonth() + 1);
+    else d.setFullYear(d.getFullYear() + n);
+  };
+  const ok = () => (u !== 'h' || d.getHours() % n === 0) && (u !== 'm' || d.getMonth() % n === 0) && (u !== 'd' || n === 1 || d.getDate() % n === 1);
+  for (; d.getTime() / 1000 < t1; next()) {
+    if (u === 'h') while (d.getHours() % n) d.setHours(d.getHours() + 1);
+    const t = d.getTime() / 1000;
+    if (t < t0 || !ok()) continue;
+    let label;
+    if (u === 'h') label = d.getHours() === 0 ? fmt(t, { weekday: 'short' }) : fmt(t, { hour: '2-digit', minute: '2-digit' });
+    else if (u === 'd') label = fmt(t, { weekday: 'short', day: 'numeric' });
+    else if (u === 'w') label = fmt(t, { day: 'numeric', month: 'short' });
+    else if (u === 'm') label = d.getMonth() === 0 ? String(d.getFullYear()) : fmt(t, { month: 'short' });
+    else label = String(d.getFullYear());
+    out.push([t, label]);
+  }
+  return out;
+}
+
+function valueTicks(lo, hi) {
+  const steps = [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50];
+  const step = steps.find(s => (hi - lo) / s <= 5) || 100;
+  const a = Math.floor(lo / step) * step, b = Math.ceil(hi / step) * step, out = [];
+  for (let v = a; v <= b + step / 2; v += step) out.push(+v.toFixed(6));
+  if (out.length < 2) out.push(+(a + step).toFixed(6));
+  return out;
+}
+
+function draw() {
+  const c = $('chart'), css = getComputedStyle(document.documentElement), dpr = window.devicePixelRatio || 1;
+  const col = n => css.getPropertyValue(n).trim();
+  const w = c.clientWidth || 600, h = Math.max(220, Math.min(380, Math.round(w * 0.45)));
+  c.width = w * dpr; c.height = h * dpr; c.style.height = h + 'px';
+  const g = c.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, w, h);
+  g.font = '12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  const L = 46, R = 8, T = 20, B = 26, pw = w - L - R, ph = h - T - B;
+  const [t0, t1] = range(), k = KINDS[kind];
+  $('range').textContent = span === 'day' ? `${fmt(t0, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} – ${fmt(t1, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}`
+                                          : `${dateText(t0)} – ${dateText(t1)}`;
+  $('earlier').disabled = span === 'all' || t0 <= oldest();
+  $('later').disabled = span === 'all' || !viewEnd || viewEnd >= newest();
+  bins = makeBins(t0, t1, Math.floor(pw));
+  if (!bins.length) {
+    g.fillStyle = col('--muted'); g.textAlign = 'center'; g.fillText(text('noData'), L + pw / 2, T + ph / 2);
+    $('readout').textContent = '';
+    return;
+  }
+  const lo = Math.min(...bins.map(b => b.lo)), hi = Math.max(...bins.map(b => b.hi));
+  const ticks = valueTicks(lo, hi === lo ? lo + (kind === 'v' ? 0.1 : 1) : hi);
+  const v0 = ticks[0], v1 = ticks.at(-1);
+  const X = t => L + (t - t0) / (t1 - t0) * pw, Y = v => T + ph - (v - v0) / (v1 - v0) * ph;
+  // grid and labels
+  g.strokeStyle = col('--rule'); g.fillStyle = col('--muted'); g.lineWidth = 1;
+  g.textAlign = 'right'; g.textBaseline = 'middle';
+  for (const v of ticks) {
+    const y = Math.round(Y(v)) + 0.5;
+    g.beginPath(); g.moveTo(L, y); g.lineTo(L + pw, y); g.stroke();
+    g.fillText(v.toFixed(Math.max(0, -Math.floor(Math.log10(ticks[1] - ticks[0]) + 1e-9))), L - 6, y);
+  }
+  g.textAlign = 'center'; g.textBaseline = 'top';
+  for (const [t, label] of timeTicks(t0, t1, pw / (t1 - t0))) {
+    const x = Math.round(X(t)) + 0.5;
+    g.beginPath(); g.moveTo(x, T); g.lineTo(x, T + ph); g.stroke();
+    g.fillText(label, Math.min(Math.max(x, L + 18), L + pw - 18), T + ph + 9);
+  }
+  g.textAlign = 'right'; g.fillText(k.unit, L - 6, 0);
+  // USB strip, band, average line
+  g.fillStyle = col('--muted');
+  for (const b of bins) if (b.usb) g.fillRect(X(b.a), T + ph + 2, Math.max(1, X(b.b) - X(b.a)), 4);
+  g.globalAlpha = 0.28; g.fillStyle = col('--accent');
+  for (const b of bins) {
+    const x = X(b.a), bw = Math.max(1, X(b.b) - x);
+    g.fillRect(x, Y(b.hi), bw, Math.max(1, Y(b.lo) - Y(b.hi)));
+  }
+  g.globalAlpha = 1; g.strokeStyle = col('--accent'); g.lineWidth = 2; g.lineJoin = 'round';
+  g.beginPath();
+  let prev = null;
+  for (const b of bins) {
+    const x = (X(b.a) + X(b.b)) / 2, y = Y(b.avg), gap = prev && b.a - prev.b > Math.max(2 * HOUR, (b.b - b.a) * 1.5);
+    if (!prev || gap) g.moveTo(x, y); else g.lineTo(x, y);
+    prev = b;
+  }
+  g.stroke();
+  // the bin under the pointer
+  if (cursor >= 0 && cursor < bins.length) {
+    const b = bins[cursor], x = Math.round((X(b.a) + X(b.b)) / 2) + 0.5;
+    g.strokeStyle = col('--ink'); g.lineWidth = 1; g.globalAlpha = 0.5;
+    g.beginPath(); g.moveTo(x, T); g.lineTo(x, T + ph); g.stroke(); g.globalAlpha = 1;
+    const when = b.b - b.a >= DAY - 1 ? fmt(b.a, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
+               : `${fmt(b.a, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`;
+    const v = x => x.toFixed(k.digits);
+    $('readout').textContent = `${when}: ${v(b.avg)} ${k.unit}` + (b.hi - b.lo >= 10 ** -k.digits ? ` (${v(b.lo)} – ${v(b.hi)})` : '') + (b.usb ? `, ${text('usb')}` : '');
+  } else {
+    $('readout').textContent = '';
+  }
+}
+
+function pointAt(ev) {
+  const c = $('chart'), r = c.getBoundingClientRect(), [t0, t1] = range(), L = 46, pw = r.width - L - 8;
+  const t = t0 + (ev.clientX - r.left - L) / pw * (t1 - t0);
+  let best = -1, dist = Infinity;
+  bins.forEach((b, i) => { const d = Math.abs((b.a + b.b) / 2 - t); if (d < dist) { dist = d; best = i; } });
+  return best;
+}
+
+function download(name, csv) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// ---- wiring ----
+
+document.querySelectorAll('[data-lang]').forEach(a => a.addEventListener('click', e => {
+  e.preventDefault(); lang = a.dataset.lang; render();
+}));
+$('read').addEventListener('click', () => readClock(false));
+$('again').addEventListener('click', e => { e.preventDefault(); if (!busy) readClock(true); });
+$('forget').addEventListener('click', async e => {
+  e.preventDefault();
+  if (busy || !data) return;
+  await remove(data.id);
+  data = null; say('forgotten'); render();
+});
+document.querySelectorAll('[data-kind]').forEach(b => b.addEventListener('click', () => { kind = b.dataset.kind; cursor = -1; render(); }));
+document.querySelectorAll('[data-span]').forEach(b => b.addEventListener('click', () => { span = b.dataset.span; viewEnd = 0; cursor = -1; render(); }));
+$('earlier').addEventListener('click', () => { const [t0, t1] = range(); viewEnd = t1 - SPANS[span]; cursor = -1; draw(); });
+$('later').addEventListener('click', () => {
+  const [, t1] = range(), next = t1 + SPANS[span];
+  viewEnd = next >= newest() ? 0 : next; cursor = -1; draw();
+});
+$('chart').addEventListener('pointermove', ev => { const i = pointAt(ev); if (i !== cursor) { cursor = i; draw(); } });
+$('chart').addEventListener('pointerleave', () => { cursor = -1; draw(); });
+$('hoursCsv').addEventListener('click', e => { e.preventDefault(); download(`solar-e-ink-${data.id}-hours.csv`, hoursCsv(data.hours)); });
+$('entriesCsv').addEventListener('click', e => { e.preventDefault(); download(`solar-e-ink-${data.id}-readings.csv`, entriesCsv(data.entries.filter(x => !x.madeUp))); });
+window.addEventListener('resize', () => { if (data) draw(); });
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (data) draw(); });
+
+if (!('serial' in navigator)) $('noserial').hidden = false;
+render();
+loadAll().then(clocks => {
+  if (clocks.length) { data = clocks.sort((a, b) => b.read - a.read)[0]; render(); }
+}).catch(() => {});
+</script>
+</body>
+</html>

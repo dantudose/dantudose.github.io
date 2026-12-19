@@ -88,6 +88,7 @@
       </details>
     </div>
     <p class="muted" data-t="help"></p>
+    <p class="muted"><a href="../data/" data-t="toData"></a></p>
   </div>
 </main>
 <script type="module">
@@ -138,6 +139,7 @@ const TEXT = {
     doneNoTime: v => `Firmware ${v} is running. The clock did not say it was ready, so its time was not set: set it from its setup screen.`,
     lost: 'The connection was lost. Plug the clock back in and press the button again.',
     notChosen: 'No clock chosen.',
+    toData: 'Read the temperature and humidity the clock has kept',
     failed: m => `Something went wrong: ${m}. Press the button to try again.`
   },
   ro: {
@@ -178,6 +180,7 @@ const TEXT = {
     doneNoTime: v => `Rulează firmware-ul ${v}. Ceasul nu a anunțat că e gata, deci ora nu a fost setată: setați-o din ecranul de setare.`,
     lost: 'Conexiunea s-a întrerupt. Conectați ceasul din nou și apăsați iar butonul.',
     notChosen: 'Nu a fost ales niciun ceas.',
+    toData: 'Citiți temperatura și umiditatea păstrate de ceas',
     failed: m => `Ceva nu a mers: ${m}. Apăsați butonul ca să încercați din nou.`
   }
 };
