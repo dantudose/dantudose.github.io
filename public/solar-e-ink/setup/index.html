@@ -79,6 +79,10 @@
         <div><label for="clockLang" data-t="clockLang"></label>
           <select id="clockLang"><option value="0">Română</option><option value="1">English</option></select></div>
       </div>
+      <div class="row">
+        <div><label for="clockFormat" data-t="clockFormat"></label>
+          <select id="clockFormat"><option value="0">18:48</option><option value="1">6:48 pm</option></select></div>
+      </div>
       <label class="check"><input type="checkbox" id="bthome"><span data-t="bthome"></span></label>
       <p class="muted" data-t="bthomeNote"></p>
       <button id="connect" data-t="connect"></button>
@@ -103,7 +107,7 @@ const TEXT = {
     ios: 'On iPhone and iPad, no browser can. Install the free <a href="https://apps.apple.com/app/id1492822055">Bluefy</a> browser and open this page in it.',
     manual: 'Or set the clock by hand: on its setup screen, press the button under "Manual".',
     time: 'Time', zone: 'Time zone', summer: 'Summer time',
-    code: 'Code on the clock', clockLang: 'Language on the clock',
+    code: 'Code on the clock', clockLang: 'Language on the clock', clockFormat: 'Time format',
     bthome: 'Send temperature, humidity and battery to Home Assistant',
     bthomeNote: 'Every minute, as a Bluetooth broadcast (BTHome) that is not encrypted: anyone nearby can read it. Off unless you switch it on; you can also change it in the clock\'s settings.',
     connect: 'Connect and set the clock',
@@ -114,6 +118,7 @@ const TEXT = {
     needCode: 'Type the 4-digit code from the clock\'s screen.',
     picking: 'Choose the clock in the list…', sending: 'Setting the clock…',
     ok: t => `Done: the clock now shows ${t}.`,
+    okOld: t => `Done: the clock now shows ${t}. Its firmware is too old for 12-hour time: update it on dantudose.github.io/solar-e-ink/update, then set it up again.`,
     wrongCode: 'The code does not match this clock. Check the code on its screen.',
     badValue: 'The clock did not accept these settings.',
     notFound: 'No clock chosen. Press any button on the clock, then try again.',
@@ -127,7 +132,7 @@ const TEXT = {
     ios: 'Pe iPhone și iPad niciun browser nu poate. Instalați browserul gratuit <a href="https://apps.apple.com/app/id1492822055">Bluefy</a> și deschideți pagina în el.',
     manual: 'Sau setați ceasul de mână: pe ecranul de setare, apăsați butonul de sub „Manual”.',
     time: 'Ora', zone: 'Fus orar', summer: 'Ora de vară',
-    code: 'Codul de pe ceas', clockLang: 'Limba ceasului',
+    code: 'Codul de pe ceas', clockLang: 'Limba ceasului', clockFormat: 'Formatul orei',
     bthome: 'Trimite temperatura, umiditatea și bateria către Home Assistant',
     bthomeNote: 'În fiecare minut, ca transmisie Bluetooth (BTHome) necriptată: oricine e în apropiere o poate citi. Oprită până o porniți; se poate schimba și din setările ceasului.',
     connect: 'Conectare și setare',
@@ -138,6 +143,7 @@ const TEXT = {
     needCode: 'Introduceți codul din 4 cifre de pe ecranul ceasului.',
     picking: 'Alegeți ceasul din listă…', sending: 'Se setează ceasul…',
     ok: t => `Gata: ceasul arată acum ${t}.`,
+    okOld: t => `Gata: ceasul arată acum ${t}. Firmware-ul lui este prea vechi pentru formatul de 12 ore: actualizați-l pe dantudose.github.io/solar-e-ink/update, apoi setați-l din nou.`,
     wrongCode: 'Codul nu se potrivește cu acest ceas. Verificați codul de pe ecran.',
     badValue: 'Ceasul nu a acceptat aceste setări.',
     notFound: 'Nu a fost ales niciun ceas. Apăsați orice buton al ceasului, apoi încercați din nou.',
@@ -185,6 +191,8 @@ let lang = (navigator.language || 'en').toLowerCase().startsWith('ro') ? 'ro' : 
 const zone = detectZone(ms => -new Date(ms).getTimezoneOffset(), new Date().getFullYear());
 const zoneName = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
 $('clockLang').value = lang === 'ro' ? '0' : '1';
+// 12 or 24 hours as this phone shows the time
+$('clockFormat').value = new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hour12 ? '1' : '0';
 
 function render() {
   const T = TEXT[lang];
@@ -210,6 +218,30 @@ document.querySelectorAll('[data-lang]').forEach(a => a.addEventListener('click'
   e.preventDefault(); lang = a.dataset.lang; $('clockLang').value = lang === 'ro' ? '0' : '1'; render(); say('');
 }));
 
+// What the clock is sent (Software/clock/src/phone.c): format 3 has the time format in it; 2 and 1 leave it
+async function send(setup, code, withFormat) {
+  await sleep(1000 - Date.now() % 1000);       // the clock counts whole seconds: send on one
+  const utc = Math.round(Date.now() / 1000);
+  const withBthome = bthomeKnown || bthomeTouched;
+  const len = withFormat ? 12 : withBthome ? 11 : 10;
+  const b = new DataView(new ArrayBuffer(len));
+  b.setUint8(0, len - 9);                      // format 1, 2 or 3
+  b.setUint8(1, parseInt($('clockLang').value, 10));
+  b.setUint16(2, code, true);
+  b.setUint32(4, utc, true);
+  b.setInt8(8, zone.offsetMin / 60);
+  b.setUint8(9, zone.rule);
+  if (len >= 11) b.setUint8(10, withBthome ? ($('bthome').checked ? 1 : 0) : 0xFF);   // 0xFF: leave it
+  if (len === 12) b.setUint8(11, parseInt($('clockFormat').value, 10));
+  await setup.writeValueWithResponse(b.buffer);
+  return utc;
+}
+// The time as the clock shows it
+function shown(utc, clock12) {
+  const d = new Date(utc * 1000), h = d.getHours(), m = String(d.getMinutes()).padStart(2, '0');
+  return clock12 ? `${h % 12 || 12}:${m} ${h < 12 ? 'am' : 'pm'}` : `${String(h).padStart(2, '0')}:${m}`;
+}
+
 async function setClock() {
   const T = TEXT[lang];
   const code = parseInt($('code').value, 10);
@@ -225,21 +257,19 @@ async function setClock() {
     const service = await server.getPrimaryService(SERVICE);
     const setup = await service.getCharacteristic(SETUP);
     const status = await service.getCharacteristic(STATUS);
-    await sleep(1000 - Date.now() % 1000);       // the clock counts whole seconds: send on one
-    const utc = Math.round(Date.now() / 1000);
-    const withBthome = bthomeKnown || bthomeTouched;
-    const b = new DataView(new ArrayBuffer(withBthome ? 11 : 10));
-    b.setUint8(0, withBthome ? 2 : 1);           // format: 2 adds the broadcast switch
-    b.setUint8(1, parseInt($('clockLang').value, 10));
-    b.setUint16(2, code, true);
-    b.setUint32(4, utc, true);
-    b.setInt8(8, zone.offsetMin / 60);
-    b.setUint8(9, zone.rule);
-    if (withBthome) b.setUint8(10, $('bthome').checked ? 1 : 0);
-    await setup.writeValueWithResponse(b.buffer);
+    const clock12 = $('clockFormat').value === '1';
+    let utc, old = false;
+    try {
+      utc = await send(setup, code, true);
+    } catch (e) {
+      // firmware before 1.2.0 refuses the format with the time format in it (12 bytes): send the older one
+      if (!device.gatt.connected) throw e;
+      old = true;
+      utc = await send(setup, code, false);
+    }
     wrote = true;
     const answer = (await status.readValue()).getUint8(0);
-    if (answer === 1) say(T.ok(new Date(utc * 1000).toLocaleTimeString(lang === 'ro' ? 'ro-RO' : 'en-GB', { hour: '2-digit', minute: '2-digit' })), 'good');
+    if (answer === 1) say((old && clock12 ? T.okOld : T.ok)(shown(utc, clock12 && !old)), 'good');
     else say(answer === 2 ? T.wrongCode : T.badValue, 'bad');
   } catch (e) {
     say(wrote ? T.unknown : e && e.name === 'NotFoundError' ? T.notFound : T.lost, 'bad');

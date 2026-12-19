@@ -1,9 +1,9 @@
 {
-  "version": "1.1.0",
-  "file": "clock-1.1.0.signed.bin",
+  "version": "1.2.0",
+  "file": "clock-1.2.0.signed.bin",
   "date": "2026-12-19",
   "notes": {
-    "en": "Details shows the solar charger under the battery: charging, full, or battery disconnected. With USB plugged in, the battery icon on the clock face shows a charging bolt.",
-    "ro": "Detalii arată starea regulatorului solar sub baterie: activ, baterie plină sau baterie deconectată. Cu cablul USB conectat, iconița bateriei de pe ecranul ceasului arată un fulger."
+    "en": "12-hour time: choose 24 h or 12 h in Settings, next to the time, or on the phone setup page. With 12 h the clock shows \"6:48 pm\".",
+    "ro": "Ora în format de 12 ore: alegeți 24 h sau 12 h în Setări, lângă oră, sau pe pagina de setare de pe telefon. În formatul de 12 ore ceasul arată „6:48 pm”."
   }
 }
