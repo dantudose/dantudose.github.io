@@ -5,5 +5,6 @@
   "notes": {
     "en": "12-hour time: the hours and minutes are centred, with a smaller am / pm next to them.",
     "ro": "Ora în format de 12 ore: orele și minutele sunt centrate, cu am / pm mai mic lângă ele."
-  }
+  },
+  "previous": { "version": "1.2.0", "file": "clock-1.2.0.signed.bin", "date": "2026-12-19" }
 }

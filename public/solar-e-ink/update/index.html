@@ -11,7 +11,8 @@
   CP2102N's DTR / RTS lines reset the clock into its bootloader (MCUboot serial recovery), the signed
   image goes up with the MCUmgr (SMP) protocol (smp.js), the clock restarts, and once it reports
   READY it gets this computer's time. The firmware comes from this folder (firmware.json names it,
-  with its version and release notes); nothing is sent anywhere else and nothing is stored.
+  with its version and release notes, and the release before it, which the page offers to go back
+  to); nothing is sent anywhere else and nothing is stored.
   Releases are signed with the project's key (Ed25519). The clock's bootloader starts only images
   signed with it; this page checks the same signature first (RELEASE_KEY below, the same as
   Software/common/signing_key_public.pem), so it never installs a file the clock would refuse.
@@ -79,6 +80,7 @@
       <button id="update" data-t="update" disabled></button>
       <progress id="bar" max="100" value="0" hidden></progress>
       <p id="result" role="status"></p>
+      <div><a href="#" class="file" id="other" hidden></a></div>
       <label class="file"><input type="file" id="file" accept=".bin"><span data-t="file"></span></label>
       <details>
         <summary data-t="log"></summary>
@@ -108,7 +110,10 @@ const TEXT = {
     file: 'Use a firmware file from this computer instead',
     log: 'Messages from the clock',
     help: 'The clock is not in the list? Try another cable: some only charge. On Windows, install the Silicon Labs CP210x driver if Windows did not. An update that is interrupted does no harm: press the button again.',
-    fwLine: ([v, date, kb]) => `${v}, released ${date}, ${kb} KB`, fwFile: ([name, v, kb]) => v ? `${name}: ${v}, ${kb} KB` : `${name}, ${kb} KB`,
+    fwLine: ([v, date, kb]) => `${v}, released ${date}, ${kb} KB`,
+    fwPrevious: ([v, date, kb]) => `${v}, the previous version, released ${date}, ${kb} KB`,
+    previous: v => `Go back to the previous version (${v})`, newest: v => `Use the newest version (${v})`,
+    fwFile: ([name, v, kb]) => v ? `${name}: ${v}, ${kb} KB` : `${name}, ${kb} KB`,
     fwMissing: 'could not be loaded from this site',
     fwBad: 'did not pass the signature check, so it is not offered',
     badFile: 'This is not a signed clock firmware (….signed.bin).',
@@ -145,7 +150,10 @@ const TEXT = {
     file: 'Folosește un fișier firmware de pe acest calculator',
     log: 'Mesajele ceasului',
     help: 'Ceasul nu apare în listă? Încercați alt cablu: unele doar încarcă. Pe Windows, instalați driverul Silicon Labs CP210x dacă Windows nu l-a instalat. O actualizare întreruptă nu strică nimic: apăsați din nou butonul.',
-    fwLine: ([v, date, kb]) => `${v}, publicat pe ${date}, ${kb} KB`, fwFile: ([name, v, kb]) => v ? `${name}: ${v}, ${kb} KB` : `${name}, ${kb} KB`,
+    fwLine: ([v, date, kb]) => `${v}, publicat pe ${date}, ${kb} KB`,
+    fwPrevious: ([v, date, kb]) => `${v}, versiunea anterioară, publicat pe ${date}, ${kb} KB`,
+    previous: v => `Revino la versiunea anterioară (${v})`, newest: v => `Folosește cea mai nouă versiune (${v})`,
+    fwFile: ([name, v, kb]) => v ? `${name}: ${v}, ${kb} KB` : `${name}, ${kb} KB`,
     fwMissing: 'nu a putut fi încărcat de pe acest site',
     fwBad: 'nu a trecut verificarea semnăturii, deci nu este oferit',
     badFile: 'Acesta nu este un firmware semnat pentru ceas (….signed.bin).',
@@ -178,6 +186,7 @@ const $ = id => document.getElementById(id);
 let lang = (navigator.language || 'en').toLowerCase().startsWith('ro') ? 'ro' : 'en';
 let image = null, imageLabel = null, notes = null, isRelease = false, lastSay = null;
 let force = false, lastPort = null;     // after "already up to date": the next press installs on the same port
+let meta = null, shown = null, busy = false;    // firmware.json; 'release', 'previous' or 'file'
 
 function text(key, arg) {
   const t = TEXT[lang][key];
@@ -192,6 +201,10 @@ function render() {
   $('notes').hidden = !(notes && notes[lang]);
   $('notes').textContent = notes && notes[lang] ? `${text('whatsNew')} ${notes[lang]}` : '';
   $('update').textContent = text(force ? 'again' : 'update');
+  // the link to the other release: back to the previous one, or (from it or a file) to the newest
+  const prev = meta && meta.previous && meta.previous.file ? meta.previous : null;
+  $('other').hidden = !prev;
+  if (prev) $('other').textContent = shown === 'release' ? text('previous', prev.version) : text('newest', meta.version);
   if (lastSay) say(...lastSay);
 }
 
@@ -226,19 +239,33 @@ async function useImage(bytes, label, release) {
   $('update').disabled = !('serial' in navigator);
 }
 
-async function loadFirmware() {
+// The newest release, or the one before it (firmware.json "previous"), which installs without asking
+// again even where the clock has a newer version: going back is what it is for
+async function loadRelease(which) {
+  const rel = which === 'previous' ? meta.previous : meta;
   try {
-    const meta = await (await fetch('firmware.json', { cache: 'no-cache' })).json();
-    const r = await fetch(meta.file, { cache: 'no-cache' });
+    const r = await fetch(rel.file, { cache: 'no-cache' });
     if (!r.ok) throw new Error(r.status);
     const bytes = new Uint8Array(await r.arrayBuffer());
     const kb = Math.round(bytes.length / 1024), v = (imageInfo(bytes) || {}).version;
-    const date = () => new Date(meta.date + 'T12:00:00').toLocaleDateString(lang === 'ro' ? 'ro-RO' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
-    notes = meta.notes || null;
-    await useImage(bytes, () => text('fwLine', [v, date(), kb]), true);
+    const date = () => new Date(rel.date + 'T12:00:00').toLocaleDateString(lang === 'ro' ? 'ro-RO' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+    shown = which;
+    notes = which === 'release' ? meta.notes || null : null;
+    await useImage(bytes, () => text(which === 'release' ? 'fwLine' : 'fwPrevious', [v, date(), kb]), which === 'release');
+  } catch (e) {
+    image = null; shown = which; notes = null; imageLabel = () => text('fwMissing');
+    $('update').disabled = true; render();
+  }
+}
+
+async function loadFirmware() {
+  try {
+    meta = await (await fetch('firmware.json', { cache: 'no-cache' })).json();
   } catch (e) {
     imageLabel = () => text('fwMissing'); render();
+    return;
   }
+  await loadRelease('release');
 }
 
 // ---- the serial port: lines in, bytes out, and the two control lines ----
@@ -300,6 +327,7 @@ class Link {
 }
 
 async function update() {
+  busy = true;
   $('update').disabled = true; $('bar').hidden = true; $('bar').value = 0;
   const forced = force, want = imageInfo(image).version;
   force = false; render();
@@ -373,6 +401,7 @@ async function update() {
   } finally {
     if (link) await link.close();
     $('update').disabled = !image;
+    busy = false;
   }
 }
 
@@ -380,12 +409,16 @@ document.querySelectorAll('[data-lang]').forEach(a => a.addEventListener('click'
   e.preventDefault(); lang = a.dataset.lang; render();
 }));
 $('update').addEventListener('click', update);
+$('other').addEventListener('click', e => {
+  e.preventDefault();
+  if (!busy) loadRelease(shown === 'release' ? 'previous' : 'release');
+});
 $('file').addEventListener('change', async () => {
   const f = $('file').files[0];
   if (!f) return;
   const bytes = new Uint8Array(await f.arrayBuffer());
   const kb = Math.round(bytes.length / 1024), v = (imageInfo(bytes) || {}).version;
-  notes = null;
+  notes = null; shown = 'file';
   await useImage(bytes, () => text('fwFile', [f.name, v, kb]), false);
 });
 
