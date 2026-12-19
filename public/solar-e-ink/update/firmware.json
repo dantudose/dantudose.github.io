@@ -1,9 +1,9 @@
 {
-  "version": "1.0.0",
-  "file": "clock-1.0.0.signed.bin",
+  "version": "1.1.0",
+  "file": "clock-1.1.0.signed.bin",
   "date": "2026-12-19",
   "notes": {
-    "en": "First numbered release: the version is shown under Details, Firmware. Releases are signed, and both this page and the clock check the signature.",
-    "ro": "Prima versiune numerotată: versiunea apare în Detalii, Firmware. Versiunile sunt semnate, iar atât pagina, cât și ceasul verifică semnătura."
+    "en": "Details shows the solar charger under the battery: charging, full, or battery disconnected. With USB plugged in, the battery icon on the clock face shows a charging bolt.",
+    "ro": "Detalii arată starea regulatorului solar sub baterie: activ, baterie plină sau baterie deconectată. Cu cablul USB conectat, iconița bateriei de pe ecranul ceasului arată un fulger."
   }
 }
