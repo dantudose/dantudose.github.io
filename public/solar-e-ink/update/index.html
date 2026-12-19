@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Solar E-Ink update</title>
+<!--
+  Firmware update page for the Solar E-Ink clock (https://github.com/dantudose/Solar-E-Ink-nRF54).
+  Over Web Serial (Chrome or Edge on a computer) it does what Software/tools/usb_flash.py does: the
+  CP2102N's DTR / RTS lines reset the clock into its bootloader (MCUboot serial recovery), the signed
+  image goes up with the MCUmgr (SMP) protocol (smp.js), the clock restarts, and once it reports
+  READY it gets this computer's time. The firmware comes from this folder (firmware.json names it);
+  nothing is sent anywhere else and nothing is stored.
+-->
+<style>
+  :root { color-scheme: light dark; --bg: #f6f4ee; --surface: #fcfbf8; --ink: #18181b; --muted: #6c6b70;
+          --rule: #dcd8ce; --accent: #c2410c; --good: #15803d; --bad: #b91c1c; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0e0f11; --surface: #16171a; --ink: #eceae4; --muted: #8b8a84; --rule: #2a2b30;
+            --accent: #ff7a45; --good: #4ade80; --bad: #f87171; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 17px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  main { max-width: 32rem; margin: 0 auto; padding: 1.5rem 1.25rem 3rem; }
+  header { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
+  h1 { font-size: 1.6rem; font-weight: 600; margin: 0 0 0.25rem; letter-spacing: -0.01em; }
+  .lang a { color: var(--muted); text-decoration: none; margin-left: 0.6rem; font-size: 0.9rem; }
+  .lang a[aria-current="true"] { color: var(--ink); font-weight: 600; }
+  p { margin: 0.6rem 0; }
+  .muted { color: var(--muted); font-size: 0.92rem; }
+  .card { background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; padding: 1rem 1.1rem; margin: 1.1rem 0; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 0.35rem 1rem; margin: 0; }
+  dt { color: var(--muted); }
+  dd { margin: 0; font-variant-numeric: tabular-nums; }
+  button { font: inherit; font-weight: 600; width: 100%; margin-top: 1.1rem; padding: 0.85rem; border: 0;
+           border-radius: 10px; background: var(--accent); color: #fff; cursor: pointer; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  progress { width: 100%; height: 0.5rem; margin-top: 0.9rem; accent-color: var(--accent); }
+  #result { min-height: 1.5em; font-weight: 600; }
+  #result.good { color: var(--good); }
+  #result.bad { color: var(--bad); }
+  .warn { border-color: var(--accent); }
+  .file { display: inline-block; margin-top: 0.8rem; color: var(--accent); cursor: pointer; font-size: 0.92rem; text-decoration: underline; }
+  .file input { display: none; }
+  details { margin-top: 1rem; }
+  summary { color: var(--muted); font-size: 0.92rem; cursor: pointer; }
+  pre { font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; word-break: break-all;
+        max-height: 16rem; overflow: auto; background: var(--bg); border: 1px solid var(--rule); border-radius: 8px;
+        padding: 0.6rem 0.7rem; margin: 0.5rem 0 0; }
+  [hidden] { display: none !important; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1 data-t="title"></h1>
+    <nav class="lang"><a href="#" data-lang="ro">RO</a><a href="#" data-lang="en">EN</a></nav>
+  </header>
+  <p class="muted" data-t="intro"></p>
+
+  <div class="card warn" id="noserial" hidden>
+    <p data-t="noSerial"></p>
+  </div>
+
+  <div id="form">
+    <div class="card">
+      <dl>
+        <dt data-t="firmware"></dt><dd id="fw">…</dd>
+        <dt data-t="installed"></dt><dd id="installed">–</dd>
+      </dl>
+      <p class="muted" data-t="steps"></p>
+      <button id="update" data-t="update" disabled></button>
+      <progress id="bar" max="100" value="0" hidden></progress>
+      <p id="result" role="status"></p>
+      <label class="file"><input type="file" id="file" accept=".bin"><span data-t="file"></span></label>
+      <details>
+        <summary data-t="log"></summary>
+        <pre id="log"></pre>
+      </details>
+    </div>
+    <p class="muted" data-t="help"></p>
+  </div>
+</main>
+<script type="module">
+import { Smp, imageInfo } from './smp.js';
+
+const USB_ID = { usbVendorId: 0x10c4, usbProductId: 0xea60 };    // CP2102N
+const READY_WAIT_MS = 200000;    // an unset clock shows its phone setup screen for 3 minutes before READY
+
+const TEXT = {
+  en: {
+    title: 'Update your clock',
+    intro: 'This page installs the newest firmware on a Solar E-Ink clock connected to this computer with a USB-C cable, then sets the clock to this computer\'s time. The firmware comes from this website; the page talks only to the clock, over the cable, and sends nothing anywhere.',
+    noSerial: 'This browser cannot talk to USB devices. Open this page in Chrome or Edge on a computer (Windows, macOS or Linux).',
+    firmware: 'Firmware', installed: 'On the clock',
+    steps: 'Connect the clock with a USB-C cable that carries data and close any other program that uses its port. Then press the button and choose the clock (CP2102N USB to UART) in the list.',
+    update: 'Update the clock',
+    file: 'Use a firmware file from this computer instead',
+    log: 'Messages from the clock',
+    help: 'The clock is not in the list? Try another cable: some only charge. On Windows, install the Silicon Labs CP210x driver if Windows did not. An update that is interrupted does no harm: press the button again.',
+    fwLine: (date, kb) => `${date}, ${kb} KB`, fwFile: (name, kb) => `${name}, ${kb} KB`,
+    fwMissing: 'could not be loaded from this site',
+    badFile: 'This is not a signed clock firmware (….signed.bin).',
+    picking: 'Choose the clock in the list…',
+    busy: 'The clock\'s port is in use by another program. Close that program and try again.',
+    boot: 'Starting the clock\'s bootloader…',
+    noBoot: 'The clock\'s bootloader did not answer. Unplug the clock, plug it back in and try again.',
+    uploading: p => `Installing… ${p} %`,
+    starting: 'Starting the new firmware…',
+    setup: 'The clock shows its setup screen because its time is not set. Wait (up to 3 minutes) or set it with your phone: this page sets the time as soon as the clock is ready.',
+    done: t => `Done: new firmware installed, and the clock set to ${t}.`,
+    doneNoTime: 'New firmware installed. The clock did not say it was ready, so its time was not set: set it from its setup screen.',
+    lost: 'The connection was lost. Plug the clock back in and press the button again.',
+    notChosen: 'No clock chosen.',
+    failed: m => `Something went wrong: ${m}. Press the button to try again.`
+  },
+  ro: {
+    title: 'Actualizează ceasul',
+    intro: 'Pagina instalează cel mai nou firmware pe un ceas Solar E-Ink conectat la acest calculator cu un cablu USB-C, apoi îi setează ora după acest calculator. Firmware-ul vine de pe acest site; pagina comunică doar cu ceasul, prin cablu, și nu trimite nimic altundeva.',
+    noSerial: 'Acest browser nu poate comunica cu dispozitive USB. Deschideți pagina în Chrome sau Edge, pe un calculator (Windows, macOS sau Linux).',
+    firmware: 'Firmware', installed: 'Pe ceas',
+    steps: 'Conectați ceasul cu un cablu USB-C de date și închideți orice alt program care îi folosește portul. Apoi apăsați butonul și alegeți ceasul (CP2102N USB to UART) din listă.',
+    update: 'Actualizează ceasul',
+    file: 'Folosește un fișier firmware de pe acest calculator',
+    log: 'Mesajele ceasului',
+    help: 'Ceasul nu apare în listă? Încercați alt cablu: unele doar încarcă. Pe Windows, instalați driverul Silicon Labs CP210x dacă Windows nu l-a instalat. O actualizare întreruptă nu strică nimic: apăsați din nou butonul.',
+    fwLine: (date, kb) => `${date}, ${kb} KB`, fwFile: (name, kb) => `${name}, ${kb} KB`,
+    fwMissing: 'nu a putut fi încărcat de pe acest site',
+    badFile: 'Acesta nu este un firmware semnat pentru ceas (….signed.bin).',
+    picking: 'Alegeți ceasul din listă…',
+    busy: 'Portul ceasului este folosit de alt program. Închideți acel program și încercați din nou.',
+    boot: 'Se pornește bootloader-ul ceasului…',
+    noBoot: 'Bootloader-ul ceasului nu a răspuns. Deconectați ceasul, conectați-l din nou și încercați iar.',
+    uploading: p => `Se instalează… ${p} %`,
+    starting: 'Pornește noul firmware…',
+    setup: 'Ceasul arată ecranul de setare pentru că nu are ora setată. Așteptați (până la 3 minute) sau setați-l cu telefonul: pagina setează ora imediat ce ceasul e gata.',
+    done: t => `Gata: firmware nou instalat, iar ceasul arată ${t}.`,
+    doneNoTime: 'Firmware nou instalat. Ceasul nu a anunțat că e gata, deci ora nu a fost setată: setați-o din ecranul de setare.',
+    lost: 'Conexiunea s-a întrerupt. Conectați ceasul din nou și apăsați iar butonul.',
+    notChosen: 'Nu a fost ales niciun ceas.',
+    failed: m => `Ceva nu a mers: ${m}. Apăsați butonul ca să încercați din nou.`
+  }
+};
+
+const $ = id => document.getElementById(id);
+let lang = (navigator.language || 'en').toLowerCase().startsWith('ro') ? 'ro' : 'en';
+let image = null, imageLabel = null, lastSay = null;
+
+function render() {
+  const T = TEXT[lang];
+  document.documentElement.lang = lang;
+  document.querySelectorAll('[data-t]').forEach(el => { el.textContent = T[el.dataset.t]; });
+  document.querySelectorAll('[data-lang]').forEach(a => a.setAttribute('aria-current', a.dataset.lang === lang));
+  $('fw').textContent = imageLabel ? imageLabel(T) : '…';
+  if (lastSay) say(...lastSay);
+}
+
+function say(key, arg, cls = '') {
+  lastSay = [key, arg, cls];
+  const t = TEXT[lang][key];
+  $('result').textContent = key ? (typeof t === 'function' ? t(arg) : t) : '';
+  $('result').className = cls;
+}
+
+function log(text) {
+  const pre = $('log');
+  pre.textContent += text;
+  if (pre.textContent.length > 20000) pre.textContent = pre.textContent.slice(-15000);
+  pre.scrollTop = pre.scrollHeight;
+}
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const localTime = s => new Date(s * 1000).toLocaleTimeString(lang === 'ro' ? 'ro-RO' : 'en-GB', { hour: '2-digit', minute: '2-digit' });
+
+function useImage(bytes, label) {
+  const info = imageInfo(bytes);
+  if (!info) { image = null; imageLabel = T => TEXT[lang].badFile; render(); $('update').disabled = true; return false; }
+  image = bytes; imageLabel = label;
+  render();
+  $('update').disabled = !('serial' in navigator);
+  return true;
+}
+
+async function loadFirmware() {
+  try {
+    const meta = await (await fetch('firmware.json', { cache: 'no-cache' })).json();
+    const r = await fetch(meta.file, { cache: 'no-cache' });
+    if (!r.ok) throw new Error(r.status);
+    const bytes = new Uint8Array(await r.arrayBuffer());
+    const kb = Math.round(bytes.length / 1024);
+    const date = d => new Date(meta.date + 'T12:00:00').toLocaleDateString(d === 'ro' ? 'ro-RO' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+    useImage(bytes, T => TEXT[lang].fwLine(date(lang), kb) + (meta.commit ? ` (${meta.commit})` : ''));
+  } catch (e) {
+    imageLabel = T => TEXT[lang].fwMissing; render();
+  }
+}
+
+// ---- the serial port: lines in, bytes out, and the two control lines ----
+class Link {
+  constructor(port) {
+    this.port = port; this.buf = new Uint8Array(0); this.wake = null; this.closed = false; this.onText = () => {};
+  }
+  async open() {
+    await this.port.open({ baudRate: 115200, bufferSize: 8192 });
+    this.writer = this.port.writable.getWriter();
+    this.reader = this.port.readable.getReader();
+    this.loop = (async () => {
+      try {
+        for (;;) {
+          const { value, done } = await this.reader.read();
+          if (done) break;
+          const j = new Uint8Array(this.buf.length + value.length);
+          j.set(this.buf); j.set(value, this.buf.length); this.buf = j;
+          if (this.wake) this.wake();
+        }
+      } catch (e) { /* unplugged */ }
+      this.closed = true;
+      if (this.wake) this.wake();
+    })();
+  }
+  write(bytes) { return this.writer.write(bytes); }
+  async readLine(deadline) {
+    for (;;) {
+      const i = this.buf.indexOf(10);
+      if (i >= 0) {
+        let line = this.buf.slice(0, i);
+        this.buf = this.buf.slice(i + 1);
+        if (line[line.length - 1] === 13) line = line.slice(0, -1);
+        if (line[0] !== 6 && line[0] !== 4) this.onText(new TextDecoder().decode(line) + '\n');
+        return line;
+      }
+      if (this.closed) throw new Error('lost');
+      const left = deadline - Date.now();
+      if (left <= 0) throw new Error('timeout');
+      await new Promise(r => { this.wake = r; setTimeout(r, Math.min(left, 250)); });
+      this.wake = null;
+    }
+  }
+  // true = asserted (the pin goes low). Reset: RTS alone; BOOT: DTR alone (Q4, Q5 on the board).
+  lines(dtr, rts) { return this.port.setSignals({ dataTerminalReady: dtr, requestToSend: rts }); }
+  async enterBootloader() {
+    await this.lines(false, true); await sleep(100);       // reset
+    await this.lines(true, false); await sleep(600);       // release reset with BOOT held low
+    await this.lines(false, false);                        // release BOOT
+  }
+  async hardReset() { await this.lines(false, true); await sleep(100); await this.lines(false, false); }
+  flush() { this.buf = new Uint8Array(0); }
+  async close() {
+    try { await this.reader.cancel(); } catch (e) {}
+    try { await this.loop; } catch (e) {}
+    try { this.reader.releaseLock(); this.writer.releaseLock(); } catch (e) {}
+    try { await this.port.close(); } catch (e) {}
+  }
+}
+
+async function update() {
+  $('update').disabled = true; $('bar').hidden = true; $('bar').value = 0;
+  let port, link;
+  try {
+    say('picking');
+    try { port = await navigator.serial.requestPort({ filters: [USB_ID] }); }
+    catch (e) { say('notChosen', null, 'bad'); return; }
+    link = new Link(port);
+    try { await link.open(); }
+    catch (e) { say('busy', null, 'bad'); return; }
+    link.onText = log;
+    const smp = new Smp(link);
+
+    say('boot');
+    let state = null;
+    for (let attempt = 0; attempt < 3 && !state; attempt++) {
+      await link.enterBootloader();
+      await sleep(50); link.flush();
+      try { state = await smp.list(2000); } catch (e) { if (link.closed) throw e; }
+    }
+    if (!state) { say('noBoot', null, 'bad'); return; }
+    const imgs = (state.images || []).map(i => `slot ${i.slot}: v${i.version}`).join(', ');
+    $('installed').textContent = imgs || '–';
+    log(`bootloader: ${imgs || 'no firmware installed'}\n`);
+
+    $('bar').hidden = false;
+    await smp.upload(image, (off, n) => { const p = Math.floor(100 * off / n); $('bar').value = p; say('uploading', p); });
+    log(`installed ${image.length} bytes\n`);
+
+    say('starting');
+    try { await smp.reset(); } catch (e) { await link.hardReset(); }
+    const end = Date.now() + READY_WAIT_MS;
+    let ready = false;
+    while (!ready && Date.now() < end) {
+      let line;
+      try { line = new TextDecoder().decode(await link.readLine(end)); } catch (e) { if (link.closed) throw e; break; }
+      if (line.includes('phone setup: advertising')) say('setup');
+      ready = line.includes('READY');
+    }
+    if (!ready) { say('doneNoTime', null, 'good'); return; }
+
+    await sleep(1000 - Date.now() % 1000);                 // send the time on a whole second
+    const now = Math.round(Date.now() / 1000);
+    await link.write(new TextEncoder().encode(`T${now}\n`));
+    const end2 = Date.now() + 3000;
+    try { while (Date.now() < end2 && !new TextDecoder().decode(await link.readLine(end2)).includes('clock set')); } catch (e) {}
+    say('done', localTime(now), 'good');
+  } catch (e) {
+    if (link && link.closed) say('lost', null, 'bad');
+    else say('failed', e.message || String(e), 'bad');
+  } finally {
+    if (link) await link.close();
+    $('update').disabled = !image;
+  }
+}
+
+document.querySelectorAll('[data-lang]').forEach(a => a.addEventListener('click', e => {
+  e.preventDefault(); lang = a.dataset.lang; render();
+}));
+$('update').addEventListener('click', update);
+$('file').addEventListener('change', async () => {
+  const f = $('file').files[0];
+  if (!f) return;
+  const bytes = new Uint8Array(await f.arrayBuffer());
+  const kb = Math.round(bytes.length / 1024);
+  if (!useImage(bytes, T => TEXT[lang].fwFile(f.name, kb))) say('badFile', null, 'bad'); else say('');
+});
+
+if (!('serial' in navigator)) $('noserial').hidden = false;
+render();
+loadFirmware();
+</script>
+</body>
+</html>
