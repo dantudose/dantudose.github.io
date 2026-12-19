@@ -10,8 +10,11 @@
   Over Web Serial (Chrome or Edge on a computer) it does what Software/tools/usb_flash.py does: the
   CP2102N's DTR / RTS lines reset the clock into its bootloader (MCUboot serial recovery), the signed
   image goes up with the MCUmgr (SMP) protocol (smp.js), the clock restarts, and once it reports
-  READY it gets this computer's time. The firmware comes from this folder (firmware.json names it);
-  nothing is sent anywhere else and nothing is stored.
+  READY it gets this computer's time. The firmware comes from this folder (firmware.json names it,
+  with its version and release notes); nothing is sent anywhere else and nothing is stored.
+  Releases are signed with the project's key (Ed25519). The clock's bootloader starts only images
+  signed with it; this page checks the same signature first (RELEASE_KEY below, the same as
+  Software/common/signing_key_public.pem), so it never installs a file the clock would refuse.
 -->
 <style>
   :root { color-scheme: light dark; --bg: #f6f4ee; --surface: #fcfbf8; --ink: #18181b; --muted: #6c6b70;
@@ -71,6 +74,7 @@
         <dt data-t="firmware"></dt><dd id="fw">…</dd>
         <dt data-t="installed"></dt><dd id="installed">–</dd>
       </dl>
+      <p class="muted" id="notes" hidden></p>
       <p class="muted" data-t="steps"></p>
       <button id="update" data-t="update" disabled></button>
       <progress id="bar" max="100" value="0" hidden></progress>
@@ -85,60 +89,85 @@
   </div>
 </main>
 <script type="module">
-import { Smp, imageInfo } from './smp.js';
+import { Smp, imageInfo, verifyImage, compareVersions } from './smp.js';
 
 const USB_ID = { usbVendorId: 0x10c4, usbProductId: 0xea60 };    // CP2102N
 const READY_WAIT_MS = 200000;    // an unset clock shows its phone setup screen for 3 minutes before READY
+const START_WAIT_MS = 20000;     // from the reset to the firmware's first line
+// The project's release key, public half (DER, base64): Software/common/signing_key_public.pem
+const RELEASE_KEY = Uint8Array.from(atob('MCowBQYDK2VwAyEApmZIedXkLRrPovkHg2c6S+kDkOVNP8nrAkwqCUqsY68='), c => c.charCodeAt(0));
 
 const TEXT = {
   en: {
     title: 'Update your clock',
-    intro: 'This page installs the newest firmware on a Solar E-Ink clock connected to this computer with a USB-C cable, then sets the clock to this computer\'s time. The firmware comes from this website; the page talks only to the clock, over the cable, and sends nothing anywhere.',
+    intro: 'This page installs the newest firmware on a Solar E-Ink clock connected to this computer with a USB-C cable, then sets the clock to this computer\'s time. The firmware comes from this website; the page talks only to the clock, over the cable, and sends nothing anywhere. Every release is signed: the page and the clock both check the signature.',
     noSerial: 'This browser cannot talk to USB devices. Open this page in Chrome or Edge on a computer (Windows, macOS or Linux).',
     firmware: 'Firmware', installed: 'On the clock',
     steps: 'Connect the clock with a USB-C cable that carries data and close any other program that uses its port. Then press the button and choose the clock (CP2102N USB to UART) in the list.',
-    update: 'Update the clock',
+    update: 'Update the clock', again: 'Install anyway', whatsNew: 'What is new:',
     file: 'Use a firmware file from this computer instead',
     log: 'Messages from the clock',
     help: 'The clock is not in the list? Try another cable: some only charge. On Windows, install the Silicon Labs CP210x driver if Windows did not. An update that is interrupted does no harm: press the button again.',
-    fwLine: (date, kb) => `${date}, ${kb} KB`, fwFile: (name, kb) => `${name}, ${kb} KB`,
+    fwLine: ([v, date, kb]) => `${v}, released ${date}, ${kb} KB`, fwFile: ([name, v, kb]) => v ? `${name}: ${v}, ${kb} KB` : `${name}, ${kb} KB`,
     fwMissing: 'could not be loaded from this site',
+    fwBad: 'did not pass the signature check, so it is not offered',
     badFile: 'This is not a signed clock firmware (….signed.bin).',
+    key: 'This file is not signed with the Solar E-Ink release key: the clock would not start it, so the page does not install it.',
+    signature: 'This file\'s signature is not valid: the clock would not start it, so the page does not install it.',
+    damaged: 'This file is damaged: its contents do not match its signature.',
+    unsupported: 'This browser cannot check signatures. The clock checks them itself and does not start firmware that is not signed with the release key.',
+    nothing: 'no firmware that starts',
+    upToDate: v => `The clock already has ${v}, the newest firmware. Press the button again to install it anyway.`,
+    newer: ([have, rel]) => `The clock has ${have}, newer than this release (${rel}). Press the button again to install ${rel} anyway.`,
+    unsigned: v => `The clock has firmware ${v}, from before signed releases. Unless its bootloader has the release key (see "Signed releases" in the project's README on GitHub), it will not start this firmware. Press the button again to install it.`,
     picking: 'Choose the clock in the list…',
     busy: 'The clock\'s port is in use by another program. Close that program and try again.',
     boot: 'Starting the clock\'s bootloader…',
     noBoot: 'The clock\'s bootloader did not answer. Unplug the clock, plug it back in and try again.',
     uploading: p => `Installing… ${p} %`,
     starting: 'Starting the new firmware…',
+    noStart: 'The clock did not start the new firmware: it is probably not signed for this clock. Install the released firmware with the button and the clock starts again.',
+    otherVersion: ([got, want]) => `The clock started firmware ${got}, not ${want}.`,
     setup: 'The clock shows its setup screen because its time is not set. Wait (up to 3 minutes) or set it with your phone: this page sets the time as soon as the clock is ready.',
-    done: t => `Done: new firmware installed, and the clock set to ${t}.`,
-    doneNoTime: 'New firmware installed. The clock did not say it was ready, so its time was not set: set it from its setup screen.',
+    done: ([v, t]) => `Done: firmware ${v} is running, and the clock is set to ${t}.`,
+    doneNoTime: v => `Firmware ${v} is running. The clock did not say it was ready, so its time was not set: set it from its setup screen.`,
     lost: 'The connection was lost. Plug the clock back in and press the button again.',
     notChosen: 'No clock chosen.',
     failed: m => `Something went wrong: ${m}. Press the button to try again.`
   },
   ro: {
     title: 'Actualizează ceasul',
-    intro: 'Pagina instalează cel mai nou firmware pe un ceas Solar E-Ink conectat la acest calculator cu un cablu USB-C, apoi îi setează ora după acest calculator. Firmware-ul vine de pe acest site; pagina comunică doar cu ceasul, prin cablu, și nu trimite nimic altundeva.',
+    intro: 'Pagina instalează cel mai nou firmware pe un ceas Solar E-Ink conectat la acest calculator cu un cablu USB-C, apoi îi setează ora după acest calculator. Firmware-ul vine de pe acest site; pagina comunică doar cu ceasul, prin cablu, și nu trimite nimic altundeva. Fiecare versiune este semnată: atât pagina, cât și ceasul verifică semnătura.',
     noSerial: 'Acest browser nu poate comunica cu dispozitive USB. Deschideți pagina în Chrome sau Edge, pe un calculator (Windows, macOS sau Linux).',
     firmware: 'Firmware', installed: 'Pe ceas',
     steps: 'Conectați ceasul cu un cablu USB-C de date și închideți orice alt program care îi folosește portul. Apoi apăsați butonul și alegeți ceasul (CP2102N USB to UART) din listă.',
-    update: 'Actualizează ceasul',
+    update: 'Actualizează ceasul', again: 'Instalează oricum', whatsNew: 'Ce este nou:',
     file: 'Folosește un fișier firmware de pe acest calculator',
     log: 'Mesajele ceasului',
     help: 'Ceasul nu apare în listă? Încercați alt cablu: unele doar încarcă. Pe Windows, instalați driverul Silicon Labs CP210x dacă Windows nu l-a instalat. O actualizare întreruptă nu strică nimic: apăsați din nou butonul.',
-    fwLine: (date, kb) => `${date}, ${kb} KB`, fwFile: (name, kb) => `${name}, ${kb} KB`,
+    fwLine: ([v, date, kb]) => `${v}, publicat pe ${date}, ${kb} KB`, fwFile: ([name, v, kb]) => v ? `${name}: ${v}, ${kb} KB` : `${name}, ${kb} KB`,
     fwMissing: 'nu a putut fi încărcat de pe acest site',
+    fwBad: 'nu a trecut verificarea semnăturii, deci nu este oferit',
     badFile: 'Acesta nu este un firmware semnat pentru ceas (….signed.bin).',
+    key: 'Fișierul nu este semnat cu cheia de lansare Solar E-Ink: ceasul nu l-ar porni, așa că pagina nu îl instalează.',
+    signature: 'Semnătura fișierului nu este validă: ceasul nu l-ar porni, așa că pagina nu îl instalează.',
+    damaged: 'Fișierul este deteriorat: conținutul nu se potrivește cu semnătura.',
+    unsupported: 'Acest browser nu poate verifica semnăturile. Ceasul le verifică singur și nu pornește firmware nesemnat cu cheia de lansare.',
+    nothing: 'niciun firmware care să pornească',
+    upToDate: v => `Ceasul are deja ${v}, cel mai nou firmware. Apăsați din nou butonul ca să-l instalați oricum.`,
+    newer: ([have, rel]) => `Ceasul are ${have}, mai nou decât această versiune (${rel}). Apăsați din nou butonul ca să instalați oricum ${rel}.`,
+    unsigned: v => `Ceasul are firmware-ul ${v}, dinainte de versiunile semnate. Dacă bootloader-ul lui nu are cheia de lansare (vezi „Signed releases" în README-ul proiectului pe GitHub), nu va porni acest firmware. Apăsați din nou butonul ca să-l instalați.`,
     picking: 'Alegeți ceasul din listă…',
     busy: 'Portul ceasului este folosit de alt program. Închideți acel program și încercați din nou.',
     boot: 'Se pornește bootloader-ul ceasului…',
     noBoot: 'Bootloader-ul ceasului nu a răspuns. Deconectați ceasul, conectați-l din nou și încercați iar.',
     uploading: p => `Se instalează… ${p} %`,
     starting: 'Pornește noul firmware…',
+    noStart: 'Ceasul nu a pornit noul firmware: probabil nu este semnat pentru acest ceas. Instalați firmware-ul publicat cu butonul și ceasul pornește din nou.',
+    otherVersion: ([got, want]) => `Ceasul a pornit firmware-ul ${got}, nu ${want}.`,
     setup: 'Ceasul arată ecranul de setare pentru că nu are ora setată. Așteptați (până la 3 minute) sau setați-l cu telefonul: pagina setează ora imediat ce ceasul e gata.',
-    done: t => `Gata: firmware nou instalat, iar ceasul arată ${t}.`,
-    doneNoTime: 'Firmware nou instalat. Ceasul nu a anunțat că e gata, deci ora nu a fost setată: setați-o din ecranul de setare.',
+    done: ([v, t]) => `Gata: rulează firmware-ul ${v}, iar ceasul arată ${t}.`,
+    doneNoTime: v => `Rulează firmware-ul ${v}. Ceasul nu a anunțat că e gata, deci ora nu a fost setată: setați-o din ecranul de setare.`,
     lost: 'Conexiunea s-a întrerupt. Conectați ceasul din nou și apăsați iar butonul.',
     notChosen: 'Nu a fost ales niciun ceas.',
     failed: m => `Ceva nu a mers: ${m}. Apăsați butonul ca să încercați din nou.`
@@ -147,27 +176,34 @@ const TEXT = {
 
 const $ = id => document.getElementById(id);
 let lang = (navigator.language || 'en').toLowerCase().startsWith('ro') ? 'ro' : 'en';
-let image = null, imageLabel = null, lastSay = null;
+let image = null, imageLabel = null, notes = null, isRelease = false, lastSay = null;
+let force = false, lastPort = null;     // after "already up to date": the next press installs on the same port
+
+function text(key, arg) {
+  const t = TEXT[lang][key];
+  return typeof t === 'function' ? t(arg) : t;
+}
 
 function render() {
-  const T = TEXT[lang];
   document.documentElement.lang = lang;
-  document.querySelectorAll('[data-t]').forEach(el => { el.textContent = T[el.dataset.t]; });
+  document.querySelectorAll('[data-t]').forEach(el => { el.textContent = TEXT[lang][el.dataset.t]; });
   document.querySelectorAll('[data-lang]').forEach(a => a.setAttribute('aria-current', a.dataset.lang === lang));
-  $('fw').textContent = imageLabel ? imageLabel(T) : '…';
+  $('fw').textContent = imageLabel ? imageLabel() : '…';
+  $('notes').hidden = !(notes && notes[lang]);
+  $('notes').textContent = notes && notes[lang] ? `${text('whatsNew')} ${notes[lang]}` : '';
+  $('update').textContent = text(force ? 'again' : 'update');
   if (lastSay) say(...lastSay);
 }
 
 function say(key, arg, cls = '') {
   lastSay = [key, arg, cls];
-  const t = TEXT[lang][key];
-  $('result').textContent = key ? (typeof t === 'function' ? t(arg) : t) : '';
+  $('result').textContent = key ? text(key, arg) : '';
   $('result').className = cls;
 }
 
-function log(text) {
+function log(line) {
   const pre = $('log');
-  pre.textContent += text;
+  pre.textContent += line;
   if (pre.textContent.length > 20000) pre.textContent = pre.textContent.slice(-15000);
   pre.scrollTop = pre.scrollHeight;
 }
@@ -175,13 +211,19 @@ function log(text) {
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const localTime = s => new Date(s * 1000).toLocaleTimeString(lang === 'ro' ? 'ro-RO' : 'en-GB', { hour: '2-digit', minute: '2-digit' });
 
-function useImage(bytes, label) {
-  const info = imageInfo(bytes);
-  if (!info) { image = null; imageLabel = T => TEXT[lang].badFile; render(); $('update').disabled = true; return false; }
-  image = bytes; imageLabel = label;
-  render();
+// Offer an image: only one that is signed with the release key (or, where the browser cannot check, any image)
+async function useImage(bytes, label, release) {
+  image = null; force = false;
+  const info = imageInfo(bytes), check = info ? await verifyImage(bytes, RELEASE_KEY) : { ok: false, why: 'badFile' };
+  if (check.ok === false) {
+    imageLabel = release ? () => text('fwBad') : label;
+    render(); say(release ? null : check.why === 'format' ? 'badFile' : check.why, null, 'bad');
+    $('update').disabled = true;
+    return;
+  }
+  image = bytes; isRelease = release; imageLabel = label;
+  render(); say(check.ok === null ? 'unsupported' : null);
   $('update').disabled = !('serial' in navigator);
-  return true;
 }
 
 async function loadFirmware() {
@@ -190,11 +232,12 @@ async function loadFirmware() {
     const r = await fetch(meta.file, { cache: 'no-cache' });
     if (!r.ok) throw new Error(r.status);
     const bytes = new Uint8Array(await r.arrayBuffer());
-    const kb = Math.round(bytes.length / 1024);
-    const date = d => new Date(meta.date + 'T12:00:00').toLocaleDateString(d === 'ro' ? 'ro-RO' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
-    useImage(bytes, T => TEXT[lang].fwLine(date(lang), kb) + (meta.commit ? ` (${meta.commit})` : ''));
+    const kb = Math.round(bytes.length / 1024), v = (imageInfo(bytes) || {}).version;
+    const date = () => new Date(meta.date + 'T12:00:00').toLocaleDateString(lang === 'ro' ? 'ro-RO' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+    notes = meta.notes || null;
+    await useImage(bytes, () => text('fwLine', [v, date(), kb]), true);
   } catch (e) {
-    imageLabel = T => TEXT[lang].fwMissing; render();
+    imageLabel = () => text('fwMissing'); render();
   }
 }
 
@@ -258,11 +301,16 @@ class Link {
 
 async function update() {
   $('update').disabled = true; $('bar').hidden = true; $('bar').value = 0;
+  const forced = force, want = imageInfo(image).version;
+  force = false; render();
   let port, link;
   try {
-    say('picking');
-    try { port = await navigator.serial.requestPort({ filters: [USB_ID] }); }
-    catch (e) { say('notChosen', null, 'bad'); return; }
+    if (forced && lastPort) port = lastPort;
+    else {
+      say('picking');
+      try { port = await navigator.serial.requestPort({ filters: [USB_ID] }); }
+      catch (e) { say('notChosen', null, 'bad'); return; }
+    }
     link = new Link(port);
     try { await link.open(); }
     catch (e) { say('busy', null, 'bad'); return; }
@@ -277,9 +325,21 @@ async function update() {
       try { state = await smp.list(2000); } catch (e) { if (link.closed) throw e; }
     }
     if (!state) { say('noBoot', null, 'bad'); return; }
-    const imgs = (state.images || []).map(i => `slot ${i.slot}: v${i.version}`).join(', ');
-    $('installed').textContent = imgs || '–';
-    log(`bootloader: ${imgs || 'no firmware installed'}\n`);
+    const cur = (state.images || []).find(i => i.slot === 0);
+    $('installed').textContent = cur ? cur.version : text('nothing');
+    log(`bootloader: ${cur ? 'firmware ' + cur.version : 'no firmware that starts'}\n`);
+
+    // the release only where it is newer than what the clock has, unless asked again
+    const stop = !forced && isRelease && cur &&
+      (compareVersions(cur.version, '0.0.0') === 0 ? ['unsigned', cur.version] :
+       compareVersions(cur.version, want) === 0 ? ['upToDate', want] :
+       compareVersions(cur.version, want) > 0 ? ['newer', [cur.version, want]] : null);
+    if (stop) {
+      await link.hardReset();                              // back to the clock, unchanged
+      force = true; lastPort = port; render();
+      say(stop[0], stop[1]);
+      return;
+    }
 
     $('bar').hidden = false;
     await smp.upload(image, (off, n) => { const p = Math.floor(100 * off / n); $('bar').value = p; say('uploading', p); });
@@ -287,22 +347,26 @@ async function update() {
 
     say('starting');
     try { await smp.reset(); } catch (e) { await link.hardReset(); }
-    const end = Date.now() + READY_WAIT_MS;
-    let ready = false;
+    let started = null, ready = false, end = Date.now() + START_WAIT_MS;
     while (!ready && Date.now() < end) {
       let line;
       try { line = new TextDecoder().decode(await link.readLine(end)); } catch (e) { if (link.closed) throw e; break; }
+      const m = line.match(/Solar E-Ink clock(?: ([^,]+))?, build/);
+      if (m) { started = m[1] || '0.0.0'; end = Date.now() + READY_WAIT_MS; }
       if (line.includes('phone setup: advertising')) say('setup');
-      ready = line.includes('READY');
+      ready = started !== null && line.includes('READY');
     }
-    if (!ready) { say('doneNoTime', null, 'good'); return; }
+    if (started === null) { say('noStart', null, 'bad'); return; }
+    if (compareVersions(started, want) !== 0) { say('otherVersion', [started, want], 'bad'); return; }
+    $('installed').textContent = started;
+    if (!ready) { say('doneNoTime', started, 'good'); return; }
 
     await sleep(1000 - Date.now() % 1000);                 // send the time on a whole second
     const now = Math.round(Date.now() / 1000);
     await link.write(new TextEncoder().encode(`T${now}\n`));
     const end2 = Date.now() + 3000;
     try { while (Date.now() < end2 && !new TextDecoder().decode(await link.readLine(end2)).includes('clock set')); } catch (e) {}
-    say('done', localTime(now), 'good');
+    say('done', [started, localTime(now)], 'good');
   } catch (e) {
     if (link && link.closed) say('lost', null, 'bad');
     else say('failed', e.message || String(e), 'bad');
@@ -320,8 +384,9 @@ $('file').addEventListener('change', async () => {
   const f = $('file').files[0];
   if (!f) return;
   const bytes = new Uint8Array(await f.arrayBuffer());
-  const kb = Math.round(bytes.length / 1024);
-  if (!useImage(bytes, T => TEXT[lang].fwFile(f.name, kb))) say('badFile', null, 'bad'); else say('');
+  const kb = Math.round(bytes.length / 1024), v = (imageInfo(bytes) || {}).version;
+  notes = null;
+  await useImage(bytes, () => text('fwFile', [f.name, v, kb]), false);
 });
 
 if (!('serial' in navigator)) $('noserial').hidden = false;

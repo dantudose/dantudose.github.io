@@ -159,3 +159,41 @@ export function imageInfo(image) {
     version: `${v.getUint8(20)}.${v.getUint8(21)}.${v.getUint16(22, true)}`
   };
 }
+
+// Compare two versions "1.2.3": negative if a is older than b, 0 if equal, positive if newer
+export function compareVersions(a, b) {
+  const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const d = (x[i] || 0) - (y[i] || 0);
+    if (d) return d;
+  }
+  return 0;
+}
+
+// Check a signed image as the clock's bootloader does: the SHA-512 hash of header + code (+ protected TLVs)
+// against the hash TLV (0x12), the key hash TLV (0x01) against the key (DER, SubjectPublicKeyInfo), and the
+// Ed25519 signature (0x24) of that hash. Returns { ok: true }, { ok: false, why: 'format' | 'damaged' | 'key' |
+// 'signature' }, or { ok: null, why: 'unsupported' } where the browser cannot check Ed25519 signatures.
+export async function verifyImage(image, keyDer) {
+  const v = new DataView(image.buffer, image.byteOffset, image.byteLength);
+  if (image.length < 32 || v.getUint32(0, true) !== 0x96f3b83d) return { ok: false, why: 'format' };
+  const hdr = v.getUint16(8, true), prot = v.getUint16(10, true), size = v.getUint32(12, true);
+  let off = hdr + size + prot;
+  if (off + 4 > image.length || v.getUint16(off, true) !== 0x6907) return { ok: false, why: 'format' };
+  const end = off + v.getUint16(off + 2, true), tlv = {};
+  if (end > image.length) return { ok: false, why: 'format' };
+  for (off += 4; off + 4 <= end; off += 4 + v.getUint16(off + 2, true)) {
+    tlv[v.getUint16(off, true)] = image.subarray(off + 4, off + 4 + v.getUint16(off + 2, true));
+  }
+  const subtle = globalThis.crypto && globalThis.crypto.subtle;
+  if (!subtle) return { ok: null, why: 'unsupported' };
+  const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+  const hash = new Uint8Array(await subtle.digest('SHA-512', image.subarray(0, hdr + size + prot)));
+  if (!tlv[0x12] || !same(hash, tlv[0x12])) return { ok: false, why: 'damaged' };
+  const keyHash = tlv[0x01] && new Uint8Array(await subtle.digest(tlv[0x01].length === 32 ? 'SHA-256' : 'SHA-512', keyDer));
+  if (!keyHash || !same(keyHash, tlv[0x01]) || !tlv[0x24]) return { ok: false, why: 'key' };
+  let key;
+  try { key = await subtle.importKey('spki', keyDer, { name: 'Ed25519' }, false, ['verify']); }
+  catch (e) { return { ok: null, why: 'unsupported' }; }
+  return (await subtle.verify({ name: 'Ed25519' }, key, tlv[0x24], hash)) ? { ok: true } : { ok: false, why: 'signature' };
+}
